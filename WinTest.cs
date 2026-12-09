@@ -156,6 +156,18 @@ internal static class WinTest
 					lastDlg = "";
 					continue;
 				}
+				// “CPU 压力测试”是 Yes/No 的 MessageBox：Esc 关不掉，WM_CLOSE 在这台 runner 上发了 30 次
+				// 也没关掉（#9 日志 02:02–02:05 实证，句柄一直是 67136）。但 Enter 能关 MessageBox
+				// （Defender 框就是这么关的），默认按钮是“是”，正好是 W6 要的：点“是”开始烤机，
+				// 驱动才能继续检查按钮变红、再点“停止烤机”。烤机只跑几秒就被驱动停掉，不会跑满 10 分钟。
+				if (title.IndexOf("CPU 压力测试") >= 0)
+				{
+					Log("  看守：CPU 压力测试确认框，按 Enter（选“是”，开始烤机）");
+					try { SendKeys.SendWait("{ENTER}"); } catch { }
+					Thread.Sleep(1500);
+					lastDlg = "";
+					continue;
+				}
 				// 弹窗停留超过 6 秒就关掉：先 Esc（带取消按钮的窗体，如路径对话框），不行再按句柄发 WM_CLOSE
 				if ((DateTime.Now - dlgSince).TotalSeconds > 6)
 				{
