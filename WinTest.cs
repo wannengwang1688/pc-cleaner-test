@@ -319,10 +319,10 @@ internal static class WinTest
 					if (b != null) b.PerformClick();
 				}
 			});
-			Thread.Sleep(2000);
-			// 烤机确认框：看守会 Esc 关掉（等于点“否”不烤机）；这里改按 Enter 走“是”烤 3 秒再停
-			InvokeOnUI(delegate { try { SendKeys.SendWait("{ENTER}"); } catch { } });
 			Thread.Sleep(3000);
+			// 注意：烤机确认框由看守按 Enter 选“是”关掉（#11 修的），驱动这里不要再按 Enter——
+			// Enter 会点到获得焦点的“停止烤机”按钮、提前停掉烤机，W6 检查就找不到“停止烤机”
+			// （#11 实证：烤机只跑了 2 秒就停了，检查报“停止烤机按钮: 无（FAIL）”）。
 			Shot("04_stress_running");
 			Step("W6 检查按钮是否变成停止烤机");
 			InvokeOnUI(delegate
