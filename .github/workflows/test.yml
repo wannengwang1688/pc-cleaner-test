@@ -1,0 +1,74 @@
+name: PC Cleaner Windows Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_zip_url:
+        description: '源码 zip 直链（默认 Gitee 上的最新版）'
+        required: false
+        default: 'https://gitee.com/zmn0209/pc-cleaner-update/raw/master/%E7%94%B5%E8%84%91%E5%B7%A5%E5%85%B7%E5%8C%85-%E6%BA%90%E4%BB%A3%E7%A0%81.zip'
+  push:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout test harness
+        uses: actions/checkout@v4
+
+      - name: Download source zip
+        shell: powershell
+        run: |
+          # 直链用百分号编码后的中文文件名，避免 Invoke-WebRequest 对原始中文 URL 处理不一致
+          $url = "${{ github.event.inputs.source_zip_url }}"
+          if ([string]::IsNullOrEmpty($url)) { $url = "https://gitee.com/zmn0209/pc-cleaner-update/raw/master/%E7%94%B5%E8%84%91%E5%B7%A5%E5%85%B7%E5%8C%85-%E6%BA%90%E4%BB%A3%E7%A0%81.zip" }
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile source.zip
+          Write-Host "Downloaded: $((Get-Item source.zip).Length) bytes"
+          Expand-Archive source.zip -DestinationPath src -Force
+          Get-ChildItem src | Select-Object Name
+
+      - name: Check desktop session (pilot diagnostic)
+        shell: powershell
+        run: |
+          # 托管 Windows runner 默认没有完整交互式桌面会话，WinForms 截图/按键可能受限。
+          # 先把会话状态打进日志：这次是试点，跑不起来先看这里再定要不要换方案。
+          Write-Host "User: $env:USERNAME"
+          Write-Host "UserInteractive: $([Environment]::UserInteractive)"
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "PrimaryScreen: $($b.Width)x$($b.Height) at $($b.X),$($b.Y)"
+          Write-Host "WorkingArea: $([System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"
+
+      - name: Build test exe
+        shell: powershell
+        run: |
+          # 找 Roslyn csc.dll（.NET SDK 自带）和 .NET Framework 4.8 参考程序集
+          $sdk = Get-ChildItem "C:\Program Files\dotnet\sdk" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $csc = Join-Path $sdk.FullName "Roslyn\bincore\csc.dll"
+          Write-Host "csc: $csc"
+          $ref = "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
+          Write-Host "ref: $ref"
+          $files = Get-ChildItem src\WangCleaner\*.cs, src\Properties\AssemblyInfo.cs, WinTest.cs | ForEach-Object { $_.FullName }
+          $res1 = "src\Microsoft.HEVCVideoExtension_2.0.60961.0_neutral___8wekyb3d8bbwe.AppxBundle"
+          $res2 = "src\LinkSwift-v1.1.3.user.js"
+          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /main:WangCleaner.WinTest /win32manifest:src\app.manifest /resource:$res1,HEVCVideoExtension.appxbundle /resource:$res2,LinkSwift.user.js /out:WinTest.exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.Web.Extensions.dll $files
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          Write-Host "Built: $((Get-Item WinTest.exe).Length) bytes"
+
+      - name: Run tests on real Windows
+        shell: powershell
+        run: |
+          # 试点：托管 runner 的桌面会话可能不完整，WinTest 会把会话状态写进 test.log，跑不起来先看日志再定方案
+          Start-Process -FilePath ".\WinTest.exe" -Wait
+          Write-Host "Test process exited"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-output/
+          if-no-files-found: error
