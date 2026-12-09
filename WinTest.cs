@@ -41,14 +41,30 @@ internal static class WinTest
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(false);
 		form = new MainForm();
+		// 修复死锁（2026-12-09 09:20 复查确认）：MainForm 的 Shown 处理器会先弹 Defender 白名单
+		// MessageBox（模态，堵住 UI 线程），WinTest 自己的 Shown 处理器要等它关了才跑；
+		// 看守线程之前只在 Shown 里启动，根本没机会起来关那个框，两边互相等死。
+		// 所以看守线程和全局看门狗必须在 Application.Run 之前就启动。
+		new Thread(new ThreadStart(Watcher)) { IsBackground = true }.Start();
+		new Thread(new ThreadStart(Watchdog)) { IsBackground = true }.Start();
 		form.Shown += delegate
 		{
-			// 看守线程：截图 + 关弹窗
-			new Thread(new ThreadStart(Watcher)) { IsBackground = true }.Start();
 			// 驱动线程：跑测试步骤
 			new Thread(new ThreadStart(Driver)) { IsBackground = true }.Start();
 		};
 		Application.Run(form);
+	}
+
+	// 全局看门狗：驱动 8 分钟没跑完就强制退出，避免再烧满 30 分钟超时。
+	// 日志已写进 test.log，工作流的 Upload results（if: always()）照样会传上来。
+	private static void Watchdog()
+	{
+		Thread.Sleep(8 * 60 * 1000);
+		if (!done)
+		{
+			Log("WATCHDOG: 8 分钟未跑完，强制退出（最后一步=" + step + "）");
+			Environment.Exit(2);
+		}
 	}
 
 	private static void Log(string s)
@@ -111,6 +127,18 @@ internal static class WinTest
 				if (!isMain)
 				{
 					if (title != lastDlg) { lastDlg = title; dlgSince = DateTime.Now; Shot("dlg_" + Sanitize(title)); }
+					// Defender 白名单是 MessageBox（Yes/No 或 OK）：Esc 关不掉 Yes/No，必须按 Enter。
+					// Enter = 默认按钮：Yes/No 框选“是”（同意加白名单），随后弹出的 OK 提示框再按一次 Enter 关掉。
+					// 注意：安装路径对话框是自定义窗体、标题“选择安装路径”，不走这条，仍用下面的 Esc 逻辑，
+					// 否则 Enter 会按到“确定安装”真的开始装。
+					if (title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0)
+					{
+						Log("  看守：Defender 提示框 \"" + title + "\"，按 Enter");
+						try { SendKeys.SendWait("{ENTER}"); } catch { }
+						Thread.Sleep(1500);
+						lastDlg = "";
+						continue;
+					}
 					// 弹窗停留超过 6 秒就关掉（Esc 不行就 Alt+F4）
 					if ((DateTime.Now - dlgSince).TotalSeconds > 6)
 					{
