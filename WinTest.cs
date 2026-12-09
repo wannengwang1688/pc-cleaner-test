@@ -23,9 +23,11 @@ internal static class WinTest
 
 	[DllImport("user32.dll")]
 	private static extern IntPtr GetForegroundWindow();
-	[DllImport("user32.dll")]
+	// 必须 Unicode：默认 Ansi 会把中文标题转成 "??"（#7 日志里 "Facebook - ??" 就是这么来的），
+	// 后果一是标题对不上（"硬件信息" 白名单永远匹配不到），二是 FindWindow 按乱码标题找不到窗。
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
 	private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
-	[DllImport("user32.dll")]
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
 	private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
 	[DllImport("user32.dll")]
 	private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
@@ -162,20 +164,40 @@ internal static class WinTest
 					Thread.Sleep(1500);
 					if (ForegroundTitle() == title)
 					{
-						// 关之前再确认一次前台仍是这个弹窗、且句柄不是主窗，才按句柄发 WM_CLOSE；
-						// 绝不向“当前前台窗口”盲发 Alt+F4（#5 教训：会误关主窗杀进程）
-						IntPtr fgNow = GetForegroundWindow();
-						string titleNow = ForegroundTitle();
-						IntPtr hDlg = IntPtr.Zero;
-						try { hDlg = FindWindow(null, title); } catch { }
-						if (hDlg != IntPtr.Zero && hDlg != mainHwnd && fgNow == hDlg && titleNow == title)
+						// Esc 没关掉：优先用 Application.OpenForms 按标题找窗体（托管，标题是真中文，
+						// 不受 Win32 ANSI 影响；#7 就是 FindWindow 按乱码标题找不到窗才卡死在 W4）。
+						// 找不到（比如 MessageBox 不在 OpenForms 里）再用 FindWindow（Unicode）兜底。
+						// 只关这个弹窗，句柄是主窗就跳过，绝不向“当前前台窗口”盲发 Alt+F4。
+						// 诊断行把每个判断值都写出来，再失败直接看日志就知道是哪一步，不用猜。
+						Form target = null;
+						try
 						{
-							Log("  看守：Esc 没关掉，按句柄发 WM_CLOSE（句柄=" + hDlg + "）");
-							try { PostMessage(hDlg, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); } catch { }
+							foreach (Form of in Application.OpenForms)
+							{
+								if (of != null && of.Text == title) { target = of; break; }
+							}
+						}
+						catch (Exception ex) { Log("  看守：枚举 OpenForms 失败: " + ex.Message); }
+						IntPtr hTarget = IntPtr.Zero;
+						string how = "";
+						if (target != null)
+						{
+							try { hTarget = target.Handle; how = "OpenForms"; } catch { }
+						}
+						if (hTarget == IntPtr.Zero)
+						{
+							try { hTarget = FindWindow(null, title); how = "FindWindow"; } catch { }
+						}
+						IntPtr fgNow = GetForegroundWindow();
+						Log("  看守：Esc 没关掉，关弹窗诊断：标题=\"" + title + "\"，来源=" + how + "，句柄=" + hTarget + "，主窗句柄=" + mainHwnd + "，前台句柄=" + fgNow + "，前台标题=\"" + ForegroundTitle() + "\"");
+						if (hTarget != IntPtr.Zero && hTarget != mainHwnd)
+						{
+							Log("  看守：按句柄发 WM_CLOSE（句柄=" + hTarget + "）");
+							try { PostMessage(hTarget, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); } catch { }
 						}
 						else
 						{
-							Log("  看守：Esc 没关掉，但前台已变或句柄就是主窗，不关（防误杀）");
+							Log("  看守：句柄无效或是主窗，不关（防误杀）");
 						}
 					}
 					lastDlg = "";
