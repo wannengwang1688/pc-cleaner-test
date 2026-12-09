@@ -43,7 +43,7 @@ jobs:
           Write-Host "WorkingArea: $([System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"
 
       - name: Build test exe
-        shell: pwsh
+        shell: powershell
         run: |
           # 找 Roslyn csc.dll（.NET SDK 自带）和 .NET Framework 4.8 参考程序集
           $sdk = Get-ChildItem "C:\Program Files\dotnet\sdk" -Directory | Sort-Object Name -Descending | Select-Object -First 1
@@ -54,8 +54,11 @@ jobs:
           $files = Get-ChildItem src\WangCleaner\*.cs, src\Properties\AssemblyInfo.cs, WinTest.cs | ForEach-Object { $_.FullName }
           $res1 = "src\Microsoft.HEVCVideoExtension_2.0.60961.0_neutral___8wekyb3d8bbwe.AppxBundle"
           $res2 = "src\LinkSwift-v1.1.3.user.js"
-          $res3 = "src\风云机器码修改2.exe"
-          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /main:WangCleaner.WinTest /win32manifest:src\app.manifest /resource:$res1,HEVCVideoExtension.appxbundle /resource:$res2,LinkSwift.user.js /resource:$res3,MachineCodeTool.exe /out:WinTest.exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.Web.Extensions.dll $files
+          $resArgs = @()
+          $mc = Get-ChildItem src\*.exe | Select-Object -First 1
+          if ($mc) { $resArgs += "/resource:$($mc.FullName),MachineCodeTool.exe" }
+          Write-Host "MachineCodeTool: $($mc.FullName)"
+          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /main:WangCleaner.WinTest /win32manifest:src\app.manifest /resource:$res1,HEVCVideoExtension.appxbundle /resource:$res2,LinkSwift.user.js @resArgs /out:WinTest.exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.Web.Extensions.dll $files
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
           Write-Host "Built: $((Get-Item WinTest.exe).Length) bytes"
 
