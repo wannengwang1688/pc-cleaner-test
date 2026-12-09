@@ -1,0 +1,352 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace WangCleaner;
+
+// Windows 真机测试壳（跑在 GitHub Actions windows-latest 上）。
+// 驱动线程程序化点按钮；看守线程定时截图、遇到弹窗先截图再按 Esc/Alt+F4 关掉。
+// 结果写 test-output\test.log + test-output\*.png，工作流上传为 artifact。
+internal static class WinTest
+{
+	private static MainForm form;
+	private static List<string> log = new List<string>();
+	private static string outDir = "test-output";
+	private static int shotNo = 0;
+	private static volatile bool done = false;
+
+	[DllImport("user32.dll")]
+	private static extern IntPtr GetForegroundWindow();
+	[DllImport("user32.dll")]
+	private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+
+	[STAThread]
+	private static void Main()
+	{
+		Directory.CreateDirectory(outDir);
+		// 试点诊断：托管 runner 的桌面会话可能不完整，先记下来，截图黑屏或按键无效时看这里
+		try
+		{
+			Log("会话: UserInteractive=" + Environment.UserInteractive + " 用户=" + Environment.UserName);
+			Rectangle b = Screen.PrimaryScreen.Bounds;
+			Log("会话: 主屏 " + b.Width + "x" + b.Height + " 位置(" + b.X + "," + b.Y + ")");
+		}
+		catch (Exception ex) { Log("会话诊断失败: " + ex.Message); }
+		Application.EnableVisualStyles();
+		Application.SetCompatibleTextRenderingDefault(false);
+		form = new MainForm();
+		form.Shown += delegate
+		{
+			// 看守线程：截图 + 关弹窗
+			new Thread(new ThreadStart(Watcher)) { IsBackground = true }.Start();
+			// 驱动线程：跑测试步骤
+			new Thread(new ThreadStart(Driver)) { IsBackground = true }.Start();
+		};
+		Application.Run(form);
+	}
+
+	private static void Log(string s)
+	{
+		lock (log)
+		{
+			log.Add(DateTime.Now.ToString("HH:mm:ss") + " " + s);
+			try { File.WriteAllLines(Path.Combine(outDir, "test.log"), log.ToArray()); } catch { }
+		}
+	}
+
+	private static void Shot(string name)
+	{
+		try
+		{
+			shotNo++;
+			Rectangle bounds = Screen.PrimaryScreen.Bounds;
+			using (Bitmap bmp = new Bitmap(bounds.Width, bounds.Height))
+			{
+				using (Graphics g = Graphics.FromImage(bmp))
+				{
+					g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+				}
+				bmp.Save(Path.Combine(outDir, shotNo.ToString("D2") + "_" + name + ".png"), ImageFormat.Png);
+			}
+			Log("  截图: " + shotNo.ToString("D2") + "_" + name + ".png");
+		}
+		catch (Exception ex) { Log("  截图失败: " + ex.Message); }
+	}
+
+	private static string ForegroundTitle()
+	{
+		try
+		{
+			IntPtr h = GetForegroundWindow();
+			System.Text.StringBuilder sb = new System.Text.StringBuilder(256);
+			GetWindowText(h, sb, 256);
+			return sb.ToString();
+		}
+		catch { return ""; }
+	}
+
+	private static void Watcher()
+	{
+		// 等启动弹窗（Defender 提示）出现后先关掉它
+		Thread.Sleep(2500);
+		try { SendKeys.SendWait("{ENTER}"); } catch { }
+		Thread.Sleep(1500);
+		try { SendKeys.SendWait("{ENTER}"); } catch { }
+
+		string lastDlg = "";
+		DateTime dlgSince = DateTime.Now;
+		while (!done)
+		{
+			Thread.Sleep(2000);
+			try
+			{
+				string title = ForegroundTitle();
+				bool isMain = title == "" || title.IndexOf("电脑工具包") >= 0;
+				if (!isMain)
+				{
+					if (title != lastDlg) { lastDlg = title; dlgSince = DateTime.Now; Shot("dlg_" + Sanitize(title)); }
+					// 弹窗停留超过 6 秒就关掉（Esc 不行就 Alt+F4）
+					if ((DateTime.Now - dlgSince).TotalSeconds > 6)
+					{
+						Log("  看守：弹窗 \"" + title + "\" 超时，Esc 关掉");
+						try { SendKeys.SendWait("{ESC}"); } catch { }
+						Thread.Sleep(1500);
+						if (ForegroundTitle() == title)
+						{
+							Log("  看守：Esc 没关掉，Alt+F4");
+							try { SendKeys.SendWait("%{F4}"); } catch { }
+						}
+						lastDlg = "";
+					}
+				}
+				else
+				{
+					lastDlg = "";
+				}
+			}
+			catch (Exception ex) { Log("  看守异常: " + ex.Message); }
+		}
+	}
+
+	private static string Sanitize(string s)
+	{
+		foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
+		if (s.Length > 20) s = s.Substring(0, 20);
+		return s;
+	}
+
+	private static void Driver()
+	{
+		try
+		{
+			Thread.Sleep(4000);
+			Shot("01_main");
+			Step("W1 主窗口版本号");
+			InvokeOnUI(delegate { Log("  窗口标题: " + form.Text); });
+
+			Step("W2 切到应用安装页");
+			InvokeOnUI(delegate
+			{
+				Button nav = FindButton(form, "  应用安装");
+				Log("  侧栏应用安装按钮: " + (nav != null ? "找到" : "没找到"));
+				if (nav != null) nav.PerformClick();
+			});
+			Thread.Sleep(1500);
+			Shot("02_apps");
+			Step("W2 检查卡片按钮");
+			InvokeOnUI(delegate
+			{
+				List<Control> installBtns = FindAll(form, c => c is Button && ((Button)c).Text == "一键安装", new List<Control>());
+				List<Control> siteBtns = FindAll(form, c => c is Button && ((Button)c).Text == "官网", new List<Control>());
+				List<Control> tutBtns = FindAll(form, c => c is Button && ((Button)c).Text == "教程", new List<Control>());
+				Log("  一键安装按钮数: " + installBtns.Count + "，官网按钮数: " + siteBtns.Count + "，教程按钮数: " + tutBtns.Count);
+			});
+
+			Step("W3 点一键安装（微信），等路径对话框");
+			InvokeOnUI(delegate
+			{
+				Button b = FindButton(form, "一键安装");
+				Log("  一键安装按钮: " + (b != null ? "找到" : "没找到"));
+				if (b != null) b.PerformClick();
+			});
+			// 路径对话框是模态的，Invoke 会阻塞，看守线程 6 秒后会 Esc 关掉它
+			Thread.Sleep(9000);
+			Step("W3 检查路径对话框是否出现过");
+			InvokeOnUI(delegate
+			{
+				Form dlg = FindOpenForm("选择安装路径");
+				Log("  路径对话框当前状态: " + (dlg != null ? "还开着" : "已关（看守关的或没弹）"));
+			});
+
+			Step("W4 教程弹窗（Facebook，有教程条目）");
+			InvokeOnUI(delegate
+			{
+				MethodInfo m = typeof(MainForm).GetMethod("ShowAppTutorial", BindingFlags.NonPublic | BindingFlags.Static);
+				Log("  ShowAppTutorial 方法: " + (m != null ? "找到" : "没找到"));
+				if (m != null) m.Invoke(null, new object[] { "Facebook" });
+			});
+			Thread.Sleep(9000);
+
+			Step("W5 切到硬件信息页，点读取硬件信息");
+			InvokeOnUI(delegate
+			{
+				Button nav = FindButton(form, "  硬件信息");
+				Log("  侧栏硬件信息按钮: " + (nav != null ? "找到" : "没找到"));
+				if (nav != null) nav.PerformClick();
+			});
+			Thread.Sleep(1000);
+			InvokeOnUI(delegate
+			{
+				Button b = FindButton(form, "读取硬件信息");
+				Log("  读取硬件信息按钮: " + (b != null ? "找到" : "没找到"));
+				if (b != null) b.PerformClick();
+			});
+			Thread.Sleep(4000);
+			Shot("03_hw_popup");
+			Step("W5 检查硬件信息弹窗");
+			InvokeOnUI(delegate
+			{
+				Form dlg = FindOpenForm("硬件信息");
+				Log("  硬件信息弹窗: " + (dlg != null ? "已打开，大小 " + dlg.Size.Width + "x" + dlg.Size.Height : "没弹出来"));
+				if (dlg != null)
+				{
+					List<Control> btns = FindAll(dlg, c => c is Button, new List<Control>());
+					foreach (Control c in btns) Log("    按钮: " + ((Button)c).Text + " 位置(" + c.Location.X + "," + c.Location.Y + ")");
+					Panel p = FindControl(dlg, c => c is Panel) as Panel;
+					if (p != null) Log("    面板: " + p.Size.Width + "x" + p.Size.Height + " 横向滚动可见=" + p.HorizontalScroll.Visible + " 垂直滚动可见=" + p.VerticalScroll.Visible);
+				}
+			});
+
+			Step("W6 压力测试停止按钮");
+			InvokeOnUI(delegate
+			{
+				Form dlg = FindOpenForm("硬件信息");
+				if (dlg != null)
+				{
+					Button b = FindButton(dlg, "压力测试");
+					Log("  压力测试按钮: " + (b != null ? "找到" : "没找到（CPU 行没加载？）"));
+					if (b != null) b.PerformClick();
+				}
+			});
+			Thread.Sleep(2000);
+			// 烤机确认框：看守会 Esc 关掉（等于点“否”不烤机）；这里改按 Enter 走“是”烤 3 秒再停
+			InvokeOnUI(delegate { try { SendKeys.SendWait("{ENTER}"); } catch { } });
+			Thread.Sleep(3000);
+			Shot("04_stress_running");
+			Step("W6 检查按钮是否变成停止烤机");
+			InvokeOnUI(delegate
+			{
+				Form dlg = FindOpenForm("硬件信息");
+				if (dlg != null)
+				{
+					Button stop = FindButton(dlg, "停止烤机");
+					Log("  停止烤机按钮: " + (stop != null ? "有（PASS）" : "无（FAIL）"));
+					if (stop != null)
+					{
+						stop.PerformClick();
+						Thread.Sleep(1500);
+						Button b2 = FindButton(dlg, "压力测试");
+						Log("  停下后恢复压力测试: " + (b2 != null ? "是（PASS）" : "否（FAIL）"));
+					}
+					dlg.Close();
+				}
+			});
+			Thread.Sleep(1000);
+
+			Step("W7 硬盘健康检测（真 WMI）");
+			InvokeOnUI(delegate
+			{
+				// 硬件弹窗已关，重新打开：点读取硬件信息
+				Button b = FindButton(form, "读取硬件信息");
+				if (b != null) b.PerformClick();
+			});
+			Thread.Sleep(3000);
+			InvokeOnUI(delegate
+			{
+				Form dlg = FindOpenForm("硬件信息");
+				if (dlg != null)
+				{
+					Button b = FindButton(dlg, "健康检测");
+					Log("  健康检测按钮: " + (b != null ? "找到" : "没找到"));
+					if (b != null) b.PerformClick();
+					Thread.Sleep(3000);
+					dlg.Close();
+				}
+			});
+			Thread.Sleep(1000);
+			Step("W7 读运行日志里的健康检测输出");
+			InvokeOnUI(delegate
+			{
+				// 运行日志在主窗口底部，找 TextBox/ RichTextBox 读最后几行
+				List<Control> boxes = FindAll(form, c => c is TextBoxBase, new List<Control>());
+				foreach (Control c in boxes)
+				{
+					string t = ((TextBoxBase)c).Text;
+					if (t.IndexOf("硬盘健康") >= 0 || t.IndexOf("健康状态") >= 0)
+					{
+						string[] lines = t.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+						int start = Math.Max(0, lines.Length - 15);
+						for (int i = start; i < lines.Length; i++) Log("  日志: " + lines[i]);
+					}
+				}
+			});
+
+			Step("W8 遍历各页面不崩");
+			string[] pages = { "  垃圾清理", "  启动项管理", "  内存优化", "  硬件信息", "  系统工具", "  应用安装", "  软件卸载", "  工具箱" };
+			foreach (string p in pages)
+			{
+				InvokeOnUI(delegate
+				{
+					Button nav = FindButton(form, p);
+					if (nav != null) nav.PerformClick();
+					else Log("  FAIL: 侧栏没找到 " + p);
+				});
+				Thread.Sleep(800);
+			}
+			Shot("05_pages_done");
+			Step("全部跑完");
+			Log("DONE");
+			done = true;
+			Thread.Sleep(1000);
+			InvokeOnUI(delegate { form.Close(); });
+		}
+		catch (Exception ex)
+		{
+			Log("测试异常: " + ex);
+			done = true;
+		}
+	}
+
+	private static int step = 0;
+	private static void Step(string s) { step++; Log("=== 步骤 " + step + ": " + s + " ==="); }
+	private static void InvokeOnUI(Action a) { if (form.InvokeRequired) form.Invoke(a); else a(); }
+
+	private static Control FindControl(Control parent, Func<Control, bool> pred)
+	{
+		if (pred(parent)) return parent;
+		foreach (Control c in parent.Controls) { Control r = FindControl(c, pred); if (r != null) return r; }
+		return null;
+	}
+	private static List<Control> FindAll(Control parent, Func<Control, bool> pred, List<Control> acc)
+	{
+		if (pred(parent)) acc.Add(parent);
+		foreach (Control c in parent.Controls) FindAll(c, pred, acc);
+		return acc;
+	}
+	private static Button FindButton(Control parent, string text)
+	{
+		return FindControl(parent, c => c is Button && ((Button)c).Text == text) as Button;
+	}
+	private static Form FindOpenForm(string titlePart)
+	{
+		foreach (Form f in Application.OpenForms)
+			if (f.Text != null && f.Text.IndexOf(titlePart, StringComparison.OrdinalIgnoreCase) >= 0) return f;
+		return null;
+	}
+}
