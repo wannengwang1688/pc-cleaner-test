@@ -43,7 +43,7 @@ jobs:
           Write-Host "WorkingArea: $([System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"
 
       - name: Build test exe
-        shell: powershell
+        shell: pwsh
         run: |
           # 找 Roslyn csc.dll（.NET SDK 自带）和 .NET Framework 4.8 参考程序集
           $sdk = Get-ChildItem "C:\Program Files\dotnet\sdk" -Directory | Sort-Object Name -Descending | Select-Object -First 1
