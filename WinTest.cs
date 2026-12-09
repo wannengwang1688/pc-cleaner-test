@@ -25,6 +25,13 @@ internal static class WinTest
 	private static extern IntPtr GetForegroundWindow();
 	[DllImport("user32.dll")]
 	private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+	[DllImport("user32.dll")]
+	private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+	[DllImport("user32.dll")]
+	private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+	private const uint WM_CLOSE = 0x0010;
+	// 主窗句柄（Shown 里在 UI 线程上抓一次）。看守线程关弹窗只认这个句柄，绝不碰主窗。
+	private static IntPtr mainHwnd = IntPtr.Zero;
 
 	[STAThread]
 	private static void Main()
@@ -49,10 +56,19 @@ internal static class WinTest
 		new Thread(new ThreadStart(Watchdog)) { IsBackground = true }.Start();
 		form.Shown += delegate
 		{
+			// UI 线程上抓主窗句柄，供看守线程做“绝不碰主窗”的硬判断
+			try { mainHwnd = form.Handle; } catch { }
 			// 驱动线程：跑测试步骤
 			new Thread(new ThreadStart(Driver)) { IsBackground = true }.Start();
 		};
 		Application.Run(form);
+		// 主窗口关了才到这里。驱动没跑完（没写 DONE）就是测试未完成，必须非零退出，
+		// 否则工作流会报绿灯（2026-12-09 #5 假绿灯教训：W5 没跑完也 success）。
+		if (!done)
+		{
+			Log("测试未完成：主窗口提前关闭，最后一步=" + step);
+			Environment.Exit(1);
+		}
 	}
 
 	// 全局看门狗：驱动 8 分钟没跑完就强制退出，避免再烧满 30 分钟超时。
@@ -109,52 +125,59 @@ internal static class WinTest
 
 	private static void Watcher()
 	{
-		// 等启动弹窗（Defender 提示）出现后先关掉它
-		Thread.Sleep(2500);
-		try { SendKeys.SendWait("{ENTER}"); } catch { }
-		Thread.Sleep(1500);
-		try { SendKeys.SendWait("{ENTER}"); } catch { }
-
+		// 2026-12-09 #5 教训：盲按 Alt+F4 会误关主窗口（01:27:45 那次直接把进程杀了，W5–W8 全没跑，
+		// 还因为退出码 0 让工作流报了假绿灯）。现在改成：只对弹窗自己的句柄发 WM_CLOSE，绝不向
+		// 前台窗口盲发按键；主窗句柄和硬件信息弹窗一律不动。
+		// 另外：开头的两次盲按 Enter 已去掉，Defender 框改由下面循环按标题识别后按 Enter。
 		string lastDlg = "";
 		DateTime dlgSince = DateTime.Now;
 		while (!done)
 		{
-			Thread.Sleep(2000);
+			Thread.Sleep(1000);
 			try
 			{
 				string title = ForegroundTitle();
 				bool isMain = title == "" || title.IndexOf("电脑工具包") >= 0;
-				if (!isMain)
+				if (isMain) { lastDlg = ""; continue; }
+				// 硬件信息弹窗是驱动主动打开、要检查的对象，看守绝不碰，驱动自己在 W6 关掉它
+				if (title.IndexOf("硬件信息") >= 0) { lastDlg = ""; continue; }
+				if (title != lastDlg) { lastDlg = title; dlgSince = DateTime.Now; Shot("dlg_" + Sanitize(title)); }
+				// Defender 白名单是 MessageBox（Yes/No 或 OK）：Esc 关不掉 Yes/No，必须按 Enter。
+				// Enter = 默认按钮：Yes/No 框选“是”（同意加白名单），随后弹出的 OK 提示框再按一次 Enter 关掉。
+				// 注意：安装路径对话框是自定义窗体、标题“选择安装路径”，不走这条，仍用下面的 Esc 逻辑，
+				// 否则 Enter 会按到“确定安装”真的开始装。
+				if (title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0)
 				{
-					if (title != lastDlg) { lastDlg = title; dlgSince = DateTime.Now; Shot("dlg_" + Sanitize(title)); }
-					// Defender 白名单是 MessageBox（Yes/No 或 OK）：Esc 关不掉 Yes/No，必须按 Enter。
-					// Enter = 默认按钮：Yes/No 框选“是”（同意加白名单），随后弹出的 OK 提示框再按一次 Enter 关掉。
-					// 注意：安装路径对话框是自定义窗体、标题“选择安装路径”，不走这条，仍用下面的 Esc 逻辑，
-					// 否则 Enter 会按到“确定安装”真的开始装。
-					if (title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0)
-					{
-						Log("  看守：Defender 提示框 \"" + title + "\"，按 Enter");
-						try { SendKeys.SendWait("{ENTER}"); } catch { }
-						Thread.Sleep(1500);
-						lastDlg = "";
-						continue;
-					}
-					// 弹窗停留超过 6 秒就关掉（Esc 不行就 Alt+F4）
-					if ((DateTime.Now - dlgSince).TotalSeconds > 6)
-					{
-						Log("  看守：弹窗 \"" + title + "\" 超时，Esc 关掉");
-						try { SendKeys.SendWait("{ESC}"); } catch { }
-						Thread.Sleep(1500);
-						if (ForegroundTitle() == title)
-						{
-							Log("  看守：Esc 没关掉，Alt+F4");
-							try { SendKeys.SendWait("%{F4}"); } catch { }
-						}
-						lastDlg = "";
-					}
+					Log("  看守：Defender 提示框 \"" + title + "\"，按 Enter");
+					try { SendKeys.SendWait("{ENTER}"); } catch { }
+					Thread.Sleep(1500);
+					lastDlg = "";
+					continue;
 				}
-				else
+				// 弹窗停留超过 6 秒就关掉：先 Esc（带取消按钮的窗体，如路径对话框），不行再按句柄发 WM_CLOSE
+				if ((DateTime.Now - dlgSince).TotalSeconds > 6)
 				{
+					Log("  看守：弹窗 \"" + title + "\" 超时，Esc 关掉");
+					try { SendKeys.SendWait("{ESC}"); } catch { }
+					Thread.Sleep(1500);
+					if (ForegroundTitle() == title)
+					{
+						// 关之前再确认一次前台仍是这个弹窗、且句柄不是主窗，才按句柄发 WM_CLOSE；
+						// 绝不向“当前前台窗口”盲发 Alt+F4（#5 教训：会误关主窗杀进程）
+						IntPtr fgNow = GetForegroundWindow();
+						string titleNow = ForegroundTitle();
+						IntPtr hDlg = IntPtr.Zero;
+						try { hDlg = FindWindow(null, title); } catch { }
+						if (hDlg != IntPtr.Zero && hDlg != mainHwnd && fgNow == hDlg && titleNow == title)
+						{
+							Log("  看守：Esc 没关掉，按句柄发 WM_CLOSE（句柄=" + hDlg + "）");
+							try { PostMessage(hDlg, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); } catch { }
+						}
+						else
+						{
+							Log("  看守：Esc 没关掉，但前台已变或句柄就是主窗，不关（防误杀）");
+						}
+					}
 					lastDlg = "";
 				}
 			}
