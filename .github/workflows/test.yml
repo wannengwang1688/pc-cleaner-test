@@ -60,10 +60,13 @@ jobs:
 
       - name: Run tests on real Windows
         shell: powershell
+        timeout-minutes: 5
         run: |
           # 试点：托管 runner 的桌面会话可能不完整，WinTest 会把会话状态写进 test.log，跑不起来先看日志再定方案
-          Start-Process -FilePath ".\WinTest.exe" -Wait
-          Write-Host "Test process exited"
+          # WinTest 自带 8 分钟看门狗（超时强制退出码 2），这里再加 5 分钟步骤超时，双保险，别再烧满 30 分钟
+          $p = Start-Process -FilePath ".\WinTest.exe" -PassThru -Wait
+          Write-Host "Test process exited with code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "WinTest exited with code $($p.ExitCode), see test.log" }
 
       - name: Upload results
         if: always()
