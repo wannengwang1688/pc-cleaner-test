@@ -325,22 +325,39 @@ internal static class WinTest
 			// （#11 实证：烤机只跑了 2 秒就停了，检查报“停止烤机按钮: 无（FAIL）”）。
 			Shot("04_stress_running");
 			Step("W6 检查按钮是否变成停止烤机");
+			bool stopFound = false;
 			InvokeOnUI(delegate
 			{
 				Form dlg = FindOpenForm("硬件信息");
 				if (dlg != null)
 				{
 					Button stop = FindButton(dlg, "停止烤机");
-					Log("  停止烤机按钮: " + (stop != null ? "有（PASS）" : "无（FAIL）"));
-					if (stop != null)
-					{
-						stop.PerformClick();
-						Thread.Sleep(1500);
-						Button b2 = FindButton(dlg, "压力测试");
-						Log("  停下后恢复压力测试: " + (b2 != null ? "是（PASS）" : "否（FAIL）"));
-					}
-					dlg.Close();
+					stopFound = stop != null;
+					Log("  停止烤机按钮: " + (stopFound ? "有（PASS）" : "无（FAIL）"));
+					if (stop != null) stop.PerformClick();
 				}
+			});
+			if (stopFound)
+			{
+				// 停下后按钮要等烤机线程收尾才变回“压力测试”，轮询等 5 秒。等待放驱动线程上，
+				// UI 线程空闲才能处理复位（之前把 Sleep 写在 UI 线程的 Invoke 里，复位消息堵在队列里、
+				// 检查时还没跑到，#13 实证：点停后 1.5 秒检查报 FAIL）。
+				Button b2 = null;
+				for (int i = 0; i < 10 && b2 == null; i++)
+				{
+					Thread.Sleep(500);
+					InvokeOnUI(delegate
+					{
+						Form dlg = FindOpenForm("硬件信息");
+						if (dlg != null) b2 = FindButton(dlg, "压力测试");
+					});
+				}
+				Log("  停下后恢复压力测试: " + (b2 != null ? "是（PASS）" : "否（FAIL）"));
+			}
+			InvokeOnUI(delegate
+			{
+				Form dlg = FindOpenForm("硬件信息");
+				if (dlg != null) dlg.Close();
 			});
 			Thread.Sleep(1000);
 
