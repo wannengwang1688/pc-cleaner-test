@@ -6,7 +6,7 @@ on:
       source_zip_url:
         description: '源码 zip 直链（默认 Gitee 上的最新版）'
         required: false
-        default: 'https://gitee.com/zmn0209/pc-cleaner-update/raw/master/%E7%94%B5%E8%84%91%E5%B7%A5%E5%85%B7%E5%8C%85-%E6%BA%90%E4%BB%A3%E7%A0%81.zip'
+        default: 'https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.54/source-V3.3.54.zip'
   push:
     branches: [ main ]
 
