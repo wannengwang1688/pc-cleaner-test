@@ -6,7 +6,7 @@ on:
       source_zip_url:
         description: '源码 zip 直链（默认 GitHub 上的最新版）'
         required: false
-                default: 'https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.55/source-V3.3.55.zip'
+        default: 'https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.55/source-V3.3.55.zip'
   push:
     branches: [ main ]
 
@@ -23,7 +23,7 @@ jobs:
         run: |
           # 直链用百分号编码后的中文文件名，避免 Invoke-WebRequest 对原始中文 URL 处理不一致
           $url = "${{ github.event.inputs.source_zip_url }}"
-                if ([string]::IsNullOrEmpty($url)) { $url = "https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.55/source-V3.3.55.zip" }
+          if ([string]::IsNullOrEmpty($url)) { $url = "https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.55/source-V3.3.55.zip" }
           Write-Host "Downloading $url"
           Invoke-WebRequest -Uri $url -OutFile source.zip
           Write-Host "Downloaded: $((Get-Item source.zip).Length) bytes"
