@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_zip_url:
-        description: '源码 zip 直链（默认 Gitee 上的最新版）'
+        description: '源码 zip 直链（默认 GitHub 上的最新版）'
         required: false
         default: 'https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.54/source-V3.3.54.zip'
   push:
@@ -23,7 +23,7 @@ jobs:
         run: |
           # 直链用百分号编码后的中文文件名，避免 Invoke-WebRequest 对原始中文 URL 处理不一致
           $url = "${{ github.event.inputs.source_zip_url }}"
-          if ([string]::IsNullOrEmpty($url)) { $url = "https://gitee.com/zmn0209/pc-cleaner-update/raw/master/%E7%94%B5%E8%84%91%E5%B7%A5%E5%85%B7%E5%8C%85-%E6%BA%90%E4%BB%A3%E7%A0%81.zip" }
+          if ([string]::IsNullOrEmpty($url)) { $url = "https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.54/source-V3.3.54.zip" }
           Write-Host "Downloading $url"
           Invoke-WebRequest -Uri $url -OutFile source.zip
           Write-Host "Downloaded: $((Get-Item source.zip).Length) bytes"
