@@ -77,10 +77,10 @@ internal static class WinTest
 	// 日志已写进 test.log，工作流的 Upload results（if: always()）照样会传上来。
 	private static void Watchdog()
 	{
-		Thread.Sleep(8 * 60 * 1000);
+		Thread.Sleep(14 * 60 * 1000);
 		if (!done)
 		{
-			Log("WATCHDOG: 8 分钟未跑完，强制退出（最后一步=" + step + "）");
+			Log("WATCHDOG: 14 分钟未跑完，强制退出（最后一步=" + step + "）");
 			Environment.Exit(2);
 		}
 	}
@@ -143,6 +143,12 @@ internal static class WinTest
 				if (isMain) { lastDlg = ""; continue; }
 				// 硬件信息弹窗是驱动主动打开、要检查的对象，看守绝不碰，驱动自己在 W6 关掉它
 				if (title.IndexOf("硬件信息") >= 0) { lastDlg = ""; continue; }
+				// ShowBusy 进度窗：有 ProgressBar 的模态窗是正在跑的任务，绝不关，等它自己跑完弹结果框
+				bool isBusy = false;
+				try { foreach (Form of in Application.OpenForms) { if (of != null && of.Text == title && FindControl(of, c => c is ProgressBar) != null) { isBusy = true; break; } } } catch { }
+				if (isBusy) { lastDlg = ""; continue; }
+				// 一键装机向导/系统优化/键盘测试：驱动自己操作关闭，看守不碰
+				if (title.IndexOf("一键装机向导") >= 0 || title.IndexOf("键盘测试") >= 0) { lastDlg = ""; continue; }
 				if (title != lastDlg) { lastDlg = title; dlgSince = DateTime.Now; Shot("dlg_" + Sanitize(title)); }
 				// Defender 白名单是 MessageBox（Yes/No 或 OK）：Esc 关不掉 Yes/No，必须按 Enter。
 				// Enter = 默认按钮：Yes/No 框选“是”（同意加白名单），随后弹出的 OK 提示框再按一次 Enter 关掉。
@@ -412,6 +418,7 @@ internal static class WinTest
 				Thread.Sleep(800);
 			}
 			Shot("05_pages_done");
+			ClickAll();
 			Step("全部跑完");
 			Log("DONE");
 			done = true;
@@ -450,5 +457,181 @@ internal static class WinTest
 		foreach (Form f in Application.OpenForms)
 			if (f.Text != null && f.Text.IndexOf(titlePart, StringComparison.OrdinalIgnoreCase) >= 0) return f;
 		return null;
+	}
+
+	// ===== 逐个点击测试（V3.3.69 起，Ye 要求挨个点一遍）=====
+	private static int passCount = 0, failCount = 0, skipCount = 0;
+	private static void Result(string name, bool ok, string detail)
+	{
+		if (ok) passCount++; else failCount++;
+		Log("RESULT " + (ok ? "PASS" : "FAIL") + " | " + name + " | " + detail);
+	}
+	private static void Skip(string name, string why) { skipCount++; Log("RESULT SKIP | " + name + " | " + why); }
+
+	// 异步点击（BeginInvoke，不被模态窗堵住驱动线程），然后轮询等弹窗/任务结束
+	private static bool ClickAsync(Button b)
+	{
+		if (b == null) return false;
+		try { form.BeginInvoke((MethodInvoker)delegate { try { b.PerformClick(); } catch (Exception ex) { Log("  点击异常: " + ex.Message); } }); return true; }
+		catch { return false; }
+	}
+	private static Button FindBtnContains(Control parent, string part)
+	{
+		Button found = null;
+		InvokeOnUI(delegate { found = FindControl(parent, c => c is Button && ((Button)c).Text != null && ((Button)c).Text.IndexOf(part) >= 0) as Button; });
+		return found;
+	}
+	private static string AllText()
+	{
+		string t = "";
+		try { InvokeOnUI(delegate {
+			foreach (Control c in FindAll(form, x => x is TextBoxBase, new List<Control>())) t += ((TextBoxBase)c).Text + "\n";
+		}); } catch { }
+		return t;
+	}
+	// 等待：前台回到主窗且无模态窗（除主窗），或超时。返回见过的弹窗标题集合
+	private static string WaitSettled(int timeoutSec)
+	{
+		System.Collections.Generic.HashSet<string> seen = new System.Collections.Generic.HashSet<string>();
+		DateTime start = DateTime.Now;
+		int quiet = 0;
+		while ((DateTime.Now - start).TotalSeconds < timeoutSec)
+		{
+			Thread.Sleep(700);
+			string title = ForegroundTitle();
+			if (title != "" && title.IndexOf("电脑工具包") < 0) seen.Add(title);
+			int openForms = 0;
+			try { InvokeOnUI(delegate { openForms = Application.OpenForms.Count; }); } catch { }
+			bool mainFg = title == "" || title.IndexOf("电脑工具包") >= 0;
+			if (mainFg && openForms <= 1) { quiet++; if (quiet >= 2) break; }
+			else quiet = 0;
+		}
+		bool timedOut = (DateTime.Now - start).TotalSeconds >= timeoutSec;
+		return (timedOut ? "TIMEOUT " : "") + "弹窗:[" + string.Join(",", new List<string>(seen).ToArray()) + "] 用时" + (int)(DateTime.Now - start).TotalSeconds + "s";
+	}
+	private static void ClickNav(string page)
+	{
+		Button nav = FindBtnContains(form, page);
+		if (nav != null) { ClickAsync(nav); Thread.Sleep(1200); }
+	}
+	// 点一个按钮并判定：找到+点击后在超时内回到主窗 = PASS；expectText 非空时还要求日志/结果框出现该文本
+	private static void ClickTest(string page, string btnPart, int timeoutSec, string expectText)
+	{
+		if (page != null) ClickNav(page);
+		string before = AllText();
+		Button b = FindBtnContains(form, btnPart);
+		if (b == null) { Result(btnPart, false, "按钮没找到"); return; }
+		ClickAsync(b);
+		Thread.Sleep(600);
+		string w = WaitSettled(timeoutSec);
+		bool ok = w.IndexOf("TIMEOUT") < 0;
+		string detail = w;
+		if (expectText != null)
+		{
+			string after = AllText();
+			bool has = after.IndexOf(expectText) >= 0 && after.Length > before.Length - 10;
+			detail += " 期望文本[" + expectText + "]=" + (has ? "有" : "无");
+			ok = ok && has;
+		}
+		Shot("click_" + Sanitize(btnPart));
+		Result(btnPart, ok, detail);
+	}
+
+	private static void ClickAll()
+	{
+		Step("逐个点击测试开始");
+		// 主页面只读/安全项真执行，危险项只验证弹窗后由看守取消
+		ClickTest("垃圾清理", "扫描", 90, null);
+		ClickTest(null, "开始清理", 30, null);       // 确认框 -> 看守取消
+		ClickTest(null, "清空回收站", 30, null);     // 确认框 -> 取消
+		ClickNav("启动项管理");
+		ClickTest(null, "刷新列表", 30, null);
+		ClickTest(null, "禁用选中项", 30, null);     // 没勾选应提示/无动作
+		ClickTest(null, "恢复选中项", 30, null);
+		ClickNav("内存优化");
+		ClickTest(null, "刷新状态", 30, null);
+		ClickTest(null, "立即释放内存", 60, null);
+		ClickNav("硬件信息");
+		ClickTest(null, "导出到桌面", 60, null);
+		ClickNav("软件卸载");
+		ClickTest(null, "刷新列表", 60, null);
+		ClickTest(null, "卸载选中", 30, null);       // 没勾选应提示
+		ClickTest(null, "扫描选中项的残留", 30, null);
+		ClickTest(null, "清理已勾选的残留", 30, null);
+
+		// 系统工具页按钮（只点安全的/有确认的；打开外部程序/网站的跳过）
+		ClickNav("系统工具");
+		Skip("高性能/平衡电源计划", "会改系统电源设置，CI 只验按钮存在: " + (FindBtnContains(form, "高性能电源计划") != null));
+		Skip("关闭/打开休眠", "会改系统设置，只验存在: " + (FindBtnContains(form, "关闭休眠") != null));
+		Skip("系统组件清理/打开磁盘清理/任务管理器/存储设置/桌面图标/系统激活", "打开外部程序或网站，只验存在: " + (FindBtnContains(form, "系统组件清理") != null) + "/" + (FindBtnContains(form, "打开任务管理器") != null));
+		Skip("加入/移除 Defender 白名单", "会改 Defender 排除项，只验存在: " + (FindBtnContains(form, "加入 Defender 白名单") != null));
+
+		// 工具箱逐个点
+		ClickNav("工具箱");
+		Shot("06_toolbox");
+		string[][] toolbox = new string[][] {
+			new string[]{"电池健康报告","60"}, new string[]{"网络延迟测试","90"},
+			new string[]{"本机网络信息","60"}, new string[]{"驱动备份","30"},
+			new string[]{"清 DNS 缓存","60"}, new string[]{"创建系统还原点","150"},
+			new string[]{"驱动恢复","30"}, new string[]{"网卡驱动备份","30"},
+			new string[]{"装机前检查","120"}, new string[]{"系统信息导出","90"},
+			new string[]{"离线装网卡驱动","30"}, new string[]{"下载无线驱动包","30"},
+			new string[]{"网络一键修复","30"}, new string[]{"Windows更新修复","30"},
+			new string[]{"打印机修复","90"}, new string[]{"蓝屏日志","90"},
+			new string[]{"屏幕坏点测试","30"}, new string[]{"键盘测试","30"},
+			new string[]{"摄像头麦克风","90"}, new string[]{"U盘测速","30"},
+			new string[]{"内存诊断","30"},
+		};
+		foreach (string[] t in toolbox)
+		{
+			ClickNav("工具箱");
+			ClickTest(null, t[0], int.Parse(t[1]), null);
+		}
+		Skip("机器码修改", "启动内嵌第三方 exe，不在 CI 运行，只验存在: " + (FindBtnContains(form, "机器码修改") != null));
+		// CPU 压力测试：看守 Enter 开始，再点停止
+		ClickNav("工具箱");
+		Button stress = FindBtnContains(form, "CPU 压力测试");
+		if (stress == null) Result("CPU 压力测试", false, "按钮没找到");
+		else
+		{
+			ClickAsync(stress); Thread.Sleep(6000);
+			Button stop = FindBtnContains(form, "停止烤机");
+			bool ok = stop != null;
+			if (stop != null) { ClickAsync(stop); Thread.Sleep(3000); }
+			WaitSettled(20);
+			Result("CPU 压力测试", ok, ok ? "开始后出现停止按钮并已停止" : "开始后没出现停止按钮");
+		}
+		// 系统优化窗：打开、枚举、关闭不应用
+		ClickNav("工具箱");
+		Button tweaks = FindBtnContains(form, "系统优化");
+		if (tweaks == null) Result("系统优化", false, "按钮没找到");
+		else
+		{
+			ClickAsync(tweaks); Thread.Sleep(2500);
+			Form tf = null; int btnCount = 0;
+			InvokeOnUI(delegate { foreach (Form f in Application.OpenForms) if (f != form) { tf = f; btnCount = FindAll(f, c => c is Button, new List<Control>()).Count; } });
+			Shot("07_tweaks");
+			if (tf != null) InvokeOnUI(delegate { tf.Close(); });
+			Thread.Sleep(1000);
+			Result("系统优化", tf != null, "窗口=" + (tf != null ? tf.Text : "没打开") + " 按钮数=" + btnCount);
+		}
+		// 一键装机向导：打开、验五步按钮、点第5步系统优化再关、关向导（不真装软件）
+		ClickNav("工具箱");
+		Button wiz = FindBtnContains(form, "一键装机向导");
+		if (wiz == null) Result("一键装机向导", false, "按钮没找到");
+		else
+		{
+			ClickAsync(wiz); Thread.Sleep(2500);
+			Form wf = null; List<string> wbtns = new List<string>();
+			InvokeOnUI(delegate { foreach (Form f in Application.OpenForms) if (f != form && f.Text.IndexOf("向导") >= 0) { wf = f; foreach (Control c in FindAll(f, x => x is Button, new List<Control>())) wbtns.Add(((Button)c).Text); } });
+			Shot("08_wizard");
+			Log("  向导按钮: " + string.Join(" | ", wbtns.ToArray()));
+			bool ok = wf != null && wbtns.Count >= 5;
+			if (wf != null) InvokeOnUI(delegate { wf.Close(); });
+			Thread.Sleep(1000);
+			Result("一键装机向导", ok, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
+		}
+		Log("CLICKALL 汇总 PASS=" + passCount + " FAIL=" + failCount + " SKIP=" + skipCount);
+		if (failCount > 0) Log("CLICKALL 有失败项，见上面 RESULT FAIL");
 	}
 }
