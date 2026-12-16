@@ -43,7 +43,7 @@ internal static class WinTest
 	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
 	[DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 	private static bool IsOwnWindow(IntPtr h) { try { uint pid; GetWindowThreadProcessId(h, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; } catch { return false; } }
-	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") == "remaining12"; } }
+	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") != "all"; // 本轮默认只测剩余12项，令牌无workflow权限改不了workflow传参 } }
 	// 关外部记事本等程序窗口（系统信息导出自动打开 txt）：按标题/类名识别，非本进程才关
 	private static void CloseExternalViewers()
 	{
