@@ -92,6 +92,8 @@ internal static class WinTest
 		}, IntPtr.Zero);
 	}
 	private static volatile bool abortBatch = false;
+	private static volatile bool autoConfirmYes = false;
+	private static readonly System.Collections.Generic.HashSet<string> seenDialogTitles = new System.Collections.Generic.HashSet<string>();
 	private static string abortReason = "";
 	// 主窗句柄（Shown 里在 UI 线程上抓一次）。看守线程关弹窗只认这个句柄，绝不碰主窗。
 	private static IntPtr mainHwnd = IntPtr.Zero;
@@ -202,7 +204,7 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.IndexOf("电脑工具包") >= 0) return true;
-				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("系统优化") >= 0) return true;
+				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
 				if (cls != "#32770" && !cls.StartsWith("WindowsForms10")) return true;
@@ -228,7 +230,7 @@ internal static class WinTest
 		var btns = ChildButtons(h);
 		string desc = "";
 		foreach (var b in btns) desc += "[" + b.Value + " id=" + GetDlgCtrlID(b.Key) + "]";
-		bool wantYes = title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0 || title.IndexOf("CPU 压力测试") >= 0;
+		bool wantYes = (autoConfirmYes && title.IndexOf("新电脑一键装好") >= 0) || title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0 || title.IndexOf("CPU 压力测试") >= 0;
 		string[] prefs = wantYes ? new string[]{"是","Yes","确定","OK"} : new string[]{"否","No","取消","Cancel","确定","OK","关闭","Close"};
 		foreach (string pref in prefs)
 			foreach (var b in btns)
@@ -270,6 +272,7 @@ internal static class WinTest
 				foreach (var k in gone) { seenAt.Remove(k); attempts.Remove(k); }
 				foreach (var kv in dlgs)
 				{
+					lock (seenDialogTitles) seenDialogTitles.Add(kv.Value);
 					if (!seenAt.ContainsKey(kv.Key)) { seenAt[kv.Key] = DateTime.Now; attempts[kv.Key] = 0; Shot("dlg_" + Sanitize(kv.Value)); Log("  看守：发现弹窗 \"" + kv.Value + "\" 句柄=" + kv.Key); }
 					double age = (DateTime.Now - seenAt[kv.Key]).TotalSeconds;
 					if (age > 1.5)
@@ -506,6 +509,7 @@ internal static class WinTest
 				Thread.Sleep(800);
 			}
 			Shot("05_pages_done");
+			V3370Test();
 			ClickAll();
 			Step("全部跑完");
 			Log("DONE");
@@ -637,6 +641,199 @@ internal static class WinTest
 		Result(btnPart, ok, detail);
 	}
 
+
+	// ===== V3.3.70 新手改造专项真点击 =====
+	private static Form WaitForm(string titlePart, int timeoutSec)
+	{
+		DateTime start = DateTime.Now;
+		while ((DateTime.Now - start).TotalSeconds < timeoutSec)
+		{
+			Form f = null;
+			try { InvokeOnUI(delegate { f = FindOpenForm(titlePart); }); } catch { }
+			if (f != null) return f;
+			Thread.Sleep(500);
+		}
+		return null;
+	}
+	private static bool WaitFormGone(string titlePart, int timeoutSec)
+	{
+		DateTime start = DateTime.Now;
+		while ((DateTime.Now - start).TotalSeconds < timeoutSec)
+		{
+			Form f = null;
+			try { InvokeOnUI(delegate { f = FindOpenForm(titlePart); }); } catch { }
+			if (f == null) return true;
+			Thread.Sleep(500);
+		}
+		return false;
+	}
+	private static List<string> ControlTexts(Form f)
+	{
+		var list = new List<string>();
+		InvokeOnUI(delegate { foreach (Control c in FindAll(f, x => x is Button || x is Label, new List<Control>())) if (!string.IsNullOrEmpty(c.Text)) list.Add(c.Text); });
+		return list;
+	}
+	private static void V3370Test()
+	{
+		Step("V3.3.70 新手改造专项");
+		// 1 体检条：等后台检测完成，文字必须是完成/没查完结论，且在窗内可见、不与大按钮重叠
+		string healthText = ""; bool healthVisible = false, healthOverlap = true, healthInForm = false;
+		DateTime hs = DateTime.Now;
+		while ((DateTime.Now - hs).TotalSeconds < 90)
+		{
+			InvokeOnUI(delegate {
+				Label hl = FindControl(form, c => c is Label && c.Text != null && c.Text.IndexOf("体检") >= 0) as Label;
+				Button hb = FindButton(form, "新电脑一键装好 →");
+				if (hl != null) { healthText = hl.Text; healthVisible = hl.Visible;
+					Rectangle hr = hl.RectangleToScreen(hl.ClientRectangle);
+					healthInForm = form.RectangleToScreen(form.ClientRectangle).Contains(hr);
+					if (hb != null) healthOverlap = hr.IntersectsWith(hb.RectangleToScreen(hb.ClientRectangle));
+				}
+			});
+			if (healthText.IndexOf("体检完成") >= 0 || healthText.IndexOf("体检没查完") >= 0) break;
+			Thread.Sleep(1000);
+		}
+		Shot("v3370_health");
+		Result("V3370 首页体检条", (healthText.IndexOf("体检完成") >= 0 || healthText.IndexOf("体检没查完") >= 0) && healthVisible && healthInForm && !healthOverlap,
+			"文字=[" + healthText + "] 可见=" + healthVisible + " 在窗内=" + healthInForm + " 与大按钮重叠=" + healthOverlap);
+		// 2 大按钮打开整合弹窗
+		Button big = null;
+		InvokeOnUI(delegate { big = FindButton(form, "新电脑一键装好 →"); });
+		if (big == null) { Result("V3370 大按钮打开整合弹窗", false, "大按钮没找到"); return; }
+		ClickAsync(big);
+		Form wiz = WaitForm("新手装机", 20);
+		Thread.Sleep(2500); // 等弹窗内体检复检
+		Shot("v3370_wizard");
+		Result("V3370 大按钮打开整合弹窗", wiz != null, "弹窗=" + (wiz != null ? wiz.Text : "没打开"));
+		if (wiz == null) return;
+		// 3 分区控件齐全 + 不溢出（每个控件都在弹窗客户区内）
+		List<string> texts = ControlTexts(wiz);
+		string all = string.Join(" | ", texts.ToArray());
+		Log("  整合弹窗控件: " + all);
+		string[] need = new string[]{"体检", "新电脑一键装好（自动跑", "1. 装网卡驱动", "2. 装运行库", "3. 装视频解码", "4. 常用软件", "安装勾选的软件", "5. 系统优化", "按用途选软件", "游戏电脑", "直播电脑", "视频制作", "编程电脑", "AI发烧友"};
+		List<string> missing = new List<string>();
+		foreach (string n in need) if (all.IndexOf(n) < 0) missing.Add(n);
+		int overflow = 0; string overflowDesc = "";
+		InvokeOnUI(delegate {
+			foreach (Control c in FindAll(wiz, x => x.Visible, new List<Control>()))
+			{
+				if (c == wiz) continue;
+				// 只查直接子控件的布局溢出
+				if (c.Parent != wiz) continue;
+				if (c.Left < 0 || c.Top < 0 || c.Right > wiz.ClientSize.Width + 2 || c.Bottom > wiz.ClientSize.Height + 2)
+				{ overflow++; overflowDesc += c.Text + "(" + c.Left + "," + c.Top + "," + c.Right + "," + c.Bottom + ") "; }
+			}
+		});
+		Result("V3370 弹窗分区齐全不溢出", missing.Count == 0 && overflow == 0,
+			"缺失=[" + string.Join(",", missing.ToArray()) + "] 溢出控件=" + overflow + " " + overflowDesc + " 弹窗客户区=" + wiz.ClientSize.Width + "x" + wiz.ClientSize.Height);
+		// 4 五分支逐个打开装机助手、验证标题和分支按钮、真关闭
+		string[] branches = new string[]{"游戏电脑","直播电脑","视频制作","编程电脑","AI发烧友"};
+		foreach (string br in branches)
+		{
+			Button bb = null;
+			InvokeOnUI(delegate { bb = FindButton(wiz, br); });
+			if (bb == null) { Result("V3370 分支-" + br, false, "按钮没找到"); continue; }
+			ClickAsync(bb);
+			Form af = WaitForm("装机助手", 20);
+			Thread.Sleep(2000);
+			Shot("v3370_branch_" + Sanitize(br));
+			bool hasBranchBtns = false; string afTitle = "";
+			if (af != null) { afTitle = af.Text; string at = string.Join(" | ", ControlTexts(af).ToArray()); hasBranchBtns = at.IndexOf("游戏") >= 0 && at.IndexOf("重新检测") >= 0; }
+			if (af != null) InvokeOnUI(delegate { af.Close(); });
+			bool gone = WaitFormGone("装机助手", 10);
+			// 回到整合弹窗
+			Form wizBack = WaitForm("新手装机", 10);
+			Result("V3370 分支-" + br, af != null && hasBranchBtns && gone && wizBack != null,
+				"助手窗=[" + afTitle + "] 分支控件=" + hasBranchBtns + " 已关闭=" + gone + " 回到整合弹窗=" + (wizBack != null));
+			if (wizBack != null) wiz = wizBack;
+		}
+		// 5 逐步按钮：5 系统优化真打开真关闭；3 视频解码弹窗由看守处理后回弹窗；1/2/4 弹窗取消路径
+		// 5 先测（无副作用）
+		Button b5 = FindBtnContains(wiz, "5. 系统优化");
+		if (b5 == null) Result("V3370 逐步5-系统优化", false, "按钮没找到");
+		else
+		{
+			ClickAsync(b5);
+			Form tf = WaitForm("系统优化", 20);
+			Thread.Sleep(1500); Shot("v3370_step5");
+			if (tf != null) InvokeOnUI(delegate { tf.Close(); });
+			bool gone = WaitFormGone("系统优化", 10);
+			Result("V3370 逐步5-系统优化", tf != null && gone, "优化窗打开=" + (tf != null) + " 已关闭=" + gone);
+		}
+		string[][] steps = new string[][] {
+			new string[]{"1. 装网卡驱动","60"}, new string[]{"2. 装运行库","60"},
+			new string[]{"3. 装视频解码","60"}, new string[]{"安装勾选的软件","90"},
+		};
+		foreach (string[] st in steps)
+		{
+			Form w2 = WaitForm("新手装机", 10); if (w2 != null) wiz = w2;
+			Button sb = FindBtnContains(wiz, st[0]);
+			if (sb == null) { Result("V3370 逐步-" + st[0], false, "按钮没找到"); continue; }
+			int seenBefore; lock (seenDialogTitles) seenBefore = seenDialogTitles.Count;
+			ClickAsync(sb);
+			// 等反应：出现弹窗被看守处理，或状态标签变完成/进行中；最终回整合弹窗且无残留弹窗
+			DateTime ss = DateTime.Now; bool reacted = false;
+			while ((DateTime.Now - ss).TotalSeconds < int.Parse(st[1]))
+			{
+				Thread.Sleep(800);
+				CloseExternalViewers();
+				int seenNow; lock (seenDialogTitles) seenNow = seenDialogTitles.Count;
+				string wt = string.Join(" | ", ControlTexts(wiz).ToArray());
+				if (seenNow > seenBefore || wt.IndexOf("进行中") >= 0 || wt.IndexOf("完成") >= 0) reacted = true;
+				if (reacted && ListDialogs().Count == 0 && WaitForm("新手装机", 2) != null) break;
+			}
+			string residual = ClearResidual(15);
+			Shot("v3370_step_" + Sanitize(st[0]));
+			Result("V3370 逐步-" + st[0], reacted && residual == null,
+				"有反应(弹窗/状态)=" + reacted + " 残留弹窗=" + (residual ?? "无") + " 用时" + (int)(DateTime.Now - ss).TotalSeconds + "s");
+			if (residual != null) { abortBatch = true; abortReason = "逐步残留弹窗: " + residual; break; }
+		}
+		// 6 全自动：点自动按钮 -> 确认框看守点确定 -> 进度窗出现 -> 真点取消 -> 汇总弹窗 -> 回整合弹窗
+		Form w3 = WaitForm("新手装机", 10); if (w3 != null) wiz = w3;
+		Button auto = FindBtnContains(wiz, "新电脑一键装好（自动跑");
+		if (auto == null) Result("V3370 全自动进度可取消", false, "自动按钮没找到");
+		else
+		{
+			autoConfirmYes = true;
+			ClickAsync(auto);
+			Form pf = null; Button cancelBtn = null; bool hasProgress = false; string pfText = "";
+			DateTime ps = DateTime.Now;
+			while ((DateTime.Now - ps).TotalSeconds < 60)
+			{
+				Thread.Sleep(700);
+				InvokeOnUI(delegate {
+					foreach (Form f in Application.OpenForms)
+						if (f.Text != null && f.Text.IndexOf("新电脑一键装好") >= 0 && FindControl(f, c => c is ProgressBar) != null)
+						{ pf = f; hasProgress = true; pfText = string.Join(" | ", ControlTexts(f).ToArray()); cancelBtn = FindBtnContains(f, "取消"); }
+				});
+				if (pf != null) break;
+			}
+			Shot("v3370_auto_progress");
+			Log("  全自动进度窗文字: " + pfText);
+			bool cancelClicked = false;
+			if (cancelBtn != null) { ClickAsync(cancelBtn); cancelClicked = true; }
+			// 等汇总弹窗被看守点掉、进度窗关闭、回整合弹窗（第1步装完才停，给足时间）
+			bool back = false; DateTime bs = DateTime.Now;
+			while ((DateTime.Now - bs).TotalSeconds < 300)
+			{
+				Thread.Sleep(1000);
+				CloseExternalViewers();
+				bool pfGone = true;
+				InvokeOnUI(delegate { pfGone = FindOpenForm("新电脑一键装好") == null || FindControl(FindOpenForm("新电脑一键装好"), c => c is ProgressBar) == null; });
+				if (pfGone && ListDialogs().Count == 0 && WaitForm("新手装机", 2) != null) { back = true; break; }
+			}
+			autoConfirmYes = false;
+			Shot("v3370_auto_done");
+			Result("V3370 全自动进度可取消", pf != null && hasProgress && cancelClicked && back,
+				"进度窗=" + (pf != null) + " 有进度条=" + hasProgress + " 取消已点=" + cancelClicked + " 汇总后回弹窗=" + back + " 用时" + (int)(DateTime.Now - ps).TotalSeconds + "s");
+		}
+		// 关整合弹窗回主窗
+		Form w4 = WaitForm("新手装机", 10);
+		if (w4 != null) InvokeOnUI(delegate { w4.Close(); });
+		bool wizGone = WaitFormGone("新手装机", 10);
+		Result("V3370 整合弹窗关闭回主窗", wizGone, "已关闭=" + wizGone);
+	}
+
 	private static void ClickAll()
 	{
 		Step("逐个点击测试开始");
@@ -739,7 +936,7 @@ internal static class WinTest
 		{
 			ClickAsync(wiz); Thread.Sleep(2500);
 			Form wf = null; List<string> wbtns = new List<string>();
-			InvokeOnUI(delegate { foreach (Form f in Application.OpenForms) if (f != form && f.Text.IndexOf("向导") >= 0) { wf = f; foreach (Control c in FindAll(f, x => x is Button, new List<Control>())) wbtns.Add(((Button)c).Text); } });
+			InvokeOnUI(delegate { foreach (Form f in Application.OpenForms) if (f != form && (f.Text.IndexOf("向导") >= 0 || f.Text.IndexOf("新手装机") >= 0)) { wf = f; foreach (Control c in FindAll(f, x => x is Button, new List<Control>())) wbtns.Add(((Button)c).Text); } });
 			Shot("08_wizard");
 			Log("  向导按钮: " + string.Join(" | ", wbtns.ToArray()));
 			bool ok = wf != null && wbtns.Count >= 5;
