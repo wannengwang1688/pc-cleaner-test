@@ -32,6 +32,17 @@ internal static class WinTest
 	[DllImport("user32.dll")]
 	private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 	private const uint WM_CLOSE = 0x0010;
+	private const uint BM_CLICK = 0x00F5;
+	private delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+	[DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr lp);
+	[DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lp);
+	[DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+	[DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hWnd);
+	[DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
+	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+	private static volatile bool abortBatch = false;
+	private static string abortReason = "";
 	// 主窗句柄（Shown 里在 UI 线程上抓一次）。看守线程关弹窗只认这个句柄，绝不碰主窗。
 	private static IntPtr mainHwnd = IntPtr.Zero;
 
@@ -125,104 +136,122 @@ internal static class WinTest
 		catch { return ""; }
 	}
 
+	private static string WinText(IntPtr h) { var sb = new System.Text.StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
+	private static string WinClass(IntPtr h) { var sb = new System.Text.StringBuilder(128); GetClassName(h, sb, 128); return sb.ToString(); }
+	private static bool IsBusyForm(string title)
+	{
+		try { foreach (Form of in Application.OpenForms) if (of != null && of.Text == title && FindControl(of, c => c is ProgressBar) != null) return true; } catch { }
+		return false;
+	}
+	// 枚举所有顶层可见弹窗（不只前台）：返回句柄->标题，排除主窗/硬件信息/向导/键盘/进度窗
+	private static Dictionary<IntPtr,string> ListDialogs()
+	{
+		var d = new Dictionary<IntPtr,string>();
+		EnumWindows(delegate(IntPtr h, IntPtr lp) {
+			try {
+				if (!IsWindowVisible(h) || h == mainHwnd) return true;
+				string title = WinText(h);
+				if (title.IndexOf("电脑工具包") >= 0) return true;
+				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("系统优化") >= 0) return true;
+				// 只认本进程窗口：owner 链或类名对话框/WinForms
+				string cls = WinClass(h);
+				if (cls != "#32770" && !cls.StartsWith("WindowsForms10")) return true;
+				if (IsBusyForm(title)) return true;
+				d[h] = title;
+			} catch { }
+			return true;
+		}, IntPtr.Zero);
+		return d;
+	}
+	private static List<KeyValuePair<IntPtr,string>> ChildButtons(IntPtr parent)
+	{
+		var list = new List<KeyValuePair<IntPtr,string>>();
+		EnumChildWindows(parent, delegate(IntPtr h, IntPtr lp) {
+			try { if (WinClass(h) == "Button" && IsWindowVisible(h)) list.Add(new KeyValuePair<IntPtr,string>(h, WinText(h).Replace("&",""))); } catch { }
+			return true;
+		}, IntPtr.Zero);
+		return list;
+	}
+	// 真点弹窗按钮：Defender/CPU 选是，其余优先 否>取消>确定/OK>关闭。返回是否点了
+	private static bool ClickDialogButton(IntPtr h, string title)
+	{
+		var btns = ChildButtons(h);
+		string desc = "";
+		foreach (var b in btns) desc += "[" + b.Value + " id=" + GetDlgCtrlID(b.Key) + "]";
+		bool wantYes = title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0 || title.IndexOf("CPU 压力测试") >= 0;
+		string[] prefs = wantYes ? new string[]{"是","Yes","确定","OK"} : new string[]{"否","No","取消","Cancel","确定","OK","关闭","Close"};
+		foreach (string pref in prefs)
+			foreach (var b in btns)
+				if (string.Equals(b.Value.Trim(), pref, StringComparison.OrdinalIgnoreCase))
+				{
+					Log("  看守：弹窗 \"" + title + "\" 按钮" + desc + " -> BM_CLICK 点「" + b.Value + "」");
+					SendMessage(b.Key, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+					return true;
+				}
+		// 按控件ID兜底：IDNO=7 IDCANCEL=2 IDOK=1 IDYES=6
+		int[] ids = wantYes ? new int[]{6,1} : new int[]{7,2,1};
+		foreach (int id in ids)
+			foreach (var b in btns)
+				if (GetDlgCtrlID(b.Key) == id)
+				{
+					Log("  看守：弹窗 \"" + title + "\" 按钮" + desc + " -> BM_CLICK 按ID " + id);
+					SendMessage(b.Key, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+					return true;
+				}
+		Log("  看守：弹窗 \"" + title + "\" 无可点按钮" + desc + "，Esc+WM_CLOSE 兜底");
+		try { SendKeys.SendWait("{ESC}"); } catch { }
+		PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+		return false;
+	}
 	private static void Watcher()
 	{
-		// 2026-12-09 #5 教训：盲按 Alt+F4 会误关主窗口（01:27:45 那次直接把进程杀了，W5–W8 全没跑，
-		// 还因为退出码 0 让工作流报了假绿灯）。现在改成：只对弹窗自己的句柄发 WM_CLOSE，绝不向
-		// 前台窗口盲发按键；主窗句柄和硬件信息弹窗一律不动。
-		// 另外：开头的两次盲按 Enter 已去掉，Defender 框改由下面循环按标题识别后按 Enter。
-		string lastDlg = "";
-		DateTime dlgSince = DateTime.Now;
+		var seenAt = new Dictionary<IntPtr,DateTime>();
+		var attempts = new Dictionary<IntPtr,int>();
 		while (!done)
 		{
-			Thread.Sleep(1000);
+			Thread.Sleep(600);
 			try
 			{
-				string title = ForegroundTitle();
-				bool isMain = title == "" || title.IndexOf("电脑工具包") >= 0;
-				if (isMain) { lastDlg = ""; continue; }
-				// 硬件信息弹窗是驱动主动打开、要检查的对象，看守绝不碰，驱动自己在 W6 关掉它
-				if (title.IndexOf("硬件信息") >= 0) { lastDlg = ""; continue; }
-				// ShowBusy 进度窗：有 ProgressBar 的模态窗是正在跑的任务，绝不关，等它自己跑完弹结果框
-				bool isBusy = false;
-				try { foreach (Form of in Application.OpenForms) { if (of != null && of.Text == title && FindControl(of, c => c is ProgressBar) != null) { isBusy = true; break; } } } catch { }
-				if (isBusy) { lastDlg = ""; continue; }
-				// 一键装机向导/系统优化/键盘测试：驱动自己操作关闭，看守不碰
-				if (title.IndexOf("一键装机向导") >= 0 || title.IndexOf("键盘测试") >= 0) { lastDlg = ""; continue; }
-				if (title != lastDlg) { lastDlg = title; dlgSince = DateTime.Now; Shot("dlg_" + Sanitize(title)); }
-				// Defender 白名单是 MessageBox（Yes/No 或 OK）：Esc 关不掉 Yes/No，必须按 Enter。
-				// Enter = 默认按钮：Yes/No 框选“是”（同意加白名单），随后弹出的 OK 提示框再按一次 Enter 关掉。
-				// 注意：安装路径对话框是自定义窗体、标题“选择安装路径”，不走这条，仍用下面的 Esc 逻辑，
-				// 否则 Enter 会按到“确定安装”真的开始装。
-				if (title.IndexOf("Defender") >= 0 || title.IndexOf("白名单") >= 0)
+				var dlgs = ListDialogs();
+				// 清理已消失
+				var gone = new List<IntPtr>();
+				foreach (var k in seenAt.Keys) if (!dlgs.ContainsKey(k)) gone.Add(k);
+				foreach (var k in gone) { seenAt.Remove(k); attempts.Remove(k); }
+				foreach (var kv in dlgs)
 				{
-					Log("  看守：Defender 提示框 \"" + title + "\"，按 Enter");
-					try { SendKeys.SendWait("{ENTER}"); } catch { }
-					Thread.Sleep(1500);
-					lastDlg = "";
-					continue;
-				}
-				// “CPU 压力测试”是 Yes/No 的 MessageBox：Esc 关不掉，WM_CLOSE 在这台 runner 上发了 30 次
-				// 也没关掉（#9 日志 02:02–02:05 实证，句柄一直是 67136）。但 Enter 能关 MessageBox
-				// （Defender 框就是这么关的），默认按钮是“是”，正好是 W6 要的：点“是”开始烤机，
-				// 驱动才能继续检查按钮变红、再点“停止烤机”。烤机只跑几秒就被驱动停掉，不会跑满 10 分钟。
-				if (title.IndexOf("CPU 压力测试") >= 0)
-				{
-					Log("  看守：CPU 压力测试确认框，按 Enter（选“是”，开始烤机）");
-					try { SendKeys.SendWait("{ENTER}"); } catch { }
-					Thread.Sleep(1500);
-					lastDlg = "";
-					continue;
-				}
-				// 弹窗停留超过 6 秒就关掉：先 Esc（带取消按钮的窗体，如路径对话框），不行再按句柄发 WM_CLOSE
-				if ((DateTime.Now - dlgSince).TotalSeconds > 6)
-				{
-					Log("  看守：弹窗 \"" + title + "\" 超时，Esc 关掉");
-					try { SendKeys.SendWait("{ESC}"); } catch { }
-					Thread.Sleep(1500);
-					if (ForegroundTitle() == title)
+					if (!seenAt.ContainsKey(kv.Key)) { seenAt[kv.Key] = DateTime.Now; attempts[kv.Key] = 0; Shot("dlg_" + Sanitize(kv.Value)); Log("  看守：发现弹窗 \"" + kv.Value + "\" 句柄=" + kv.Key); }
+					double age = (DateTime.Now - seenAt[kv.Key]).TotalSeconds;
+					if (age > 1.5)
 					{
-						// Esc 没关掉：优先用 Application.OpenForms 按标题找窗体（托管，标题是真中文，
-						// 不受 Win32 ANSI 影响；#7 就是 FindWindow 按乱码标题找不到窗才卡死在 W4）。
-						// 找不到（比如 MessageBox 不在 OpenForms 里）再用 FindWindow（Unicode）兜底。
-						// 只关这个弹窗，句柄是主窗就跳过，绝不向“当前前台窗口”盲发 Alt+F4。
-						// 诊断行把每个判断值都写出来，再失败直接看日志就知道是哪一步，不用猜。
-						Form target = null;
-						try
+						attempts[kv.Key]++;
+						ClickDialogButton(kv.Key, kv.Value);
+						Thread.Sleep(900);
+						if (attempts[kv.Key] >= 6 && ListDialogs().ContainsKey(kv.Key))
 						{
-							foreach (Form of in Application.OpenForms)
-							{
-								if (of != null && of.Text == title) { target = of; break; }
-							}
+							abortBatch = true; abortReason = "弹窗 \"" + kv.Value + "\" 点按钮6次仍关不掉（看守问题）";
+							Log("  看守：ABORT " + abortReason);
+							Shot("abort_" + Sanitize(kv.Value));
 						}
-						catch (Exception ex) { Log("  看守：枚举 OpenForms 失败: " + ex.Message); }
-						IntPtr hTarget = IntPtr.Zero;
-						string how = "";
-						if (target != null)
-						{
-							try { hTarget = target.Handle; how = "OpenForms"; } catch { }
-						}
-						if (hTarget == IntPtr.Zero)
-						{
-							try { hTarget = FindWindow(null, title); how = "FindWindow"; } catch { }
-						}
-						IntPtr fgNow = GetForegroundWindow();
-						Log("  看守：Esc 没关掉，关弹窗诊断：标题=\"" + title + "\"，来源=" + how + "，句柄=" + hTarget + "，主窗句柄=" + mainHwnd + "，前台句柄=" + fgNow + "，前台标题=\"" + ForegroundTitle() + "\"");
-						if (hTarget != IntPtr.Zero && hTarget != mainHwnd)
-						{
-							Log("  看守：按句柄发 WM_CLOSE（句柄=" + hTarget + "）");
-							try { PostMessage(hTarget, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); } catch { }
-						}
-						else
-						{
-							Log("  看守：句柄无效或是主窗，不关（防误杀）");
-						}
+						seenAt[kv.Key] = DateTime.Now; // 下次尝试间隔
 					}
-					lastDlg = "";
 				}
 			}
 			catch (Exception ex) { Log("  看守异常: " + ex.Message); }
 		}
+	}
+	// 每项前清残留：等弹窗清零，超时返回残留标题
+	private static string ClearResidual(int timeoutSec)
+	{
+		DateTime start = DateTime.Now;
+		while ((DateTime.Now - start).TotalSeconds < timeoutSec)
+		{
+			var d = ListDialogs();
+			if (d.Count == 0) return null;
+			Thread.Sleep(600);
+		}
+		var left = ListDialogs();
+		if (left.Count == 0) return null;
+		return string.Join(",", new List<string>(left.Values).ToArray());
 	}
 
 	private static string Sanitize(string s)
@@ -517,6 +546,15 @@ internal static class WinTest
 	// 点一个按钮并判定：找到+点击后在超时内回到主窗 = PASS；expectText 非空时还要求日志/结果框出现该文本
 	private static void ClickTest(string page, string btnPart, int timeoutSec, string expectText)
 	{
+		if (abortBatch) { Skip(btnPart, "本批已中止: " + abortReason); return; }
+		string residual = ClearResidual(12);
+		if (residual != null)
+		{
+			abortBatch = true; abortReason = "项前残留弹窗清不掉: " + residual;
+			Result(btnPart, false, "ABORT " + abortReason + "（看守问题，后续项跳过防级联）");
+			Shot("residual_" + Sanitize(btnPart));
+			return;
+		}
 		if (page != null) ClickNav(page);
 		string before = AllText();
 		Button b = FindBtnContains(form, btnPart);
