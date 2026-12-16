@@ -43,16 +43,50 @@ internal static class WinTest
 	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
 	[DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 	private static bool IsOwnWindow(IntPtr h) { try { uint pid; GetWindowThreadProcessId(h, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; } catch { return false; } }
-	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") != "all"; // 本轮默认只测剩余12项，令牌无workflow权限改不了workflow传参 } }
-	// 关外部记事本等程序窗口（系统信息导出自动打开 txt）：按标题/类名识别，非本进程才关
+	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") != "all"; } }
+	private static volatile bool notepadVerified = false;
+	private static string notepadVerifyDetail = "记事本未出现";
+	private static readonly System.Collections.Generic.HashSet<IntPtr> handledViewers = new System.Collections.Generic.HashSet<IntPtr>();
+	// 外部记事本（系统信息导出自动打开 txt）：先验证导出文件内容真成功，再真关闭，处理不保存弹窗
 	private static void CloseExternalViewers()
 	{
 		EnumWindows(delegate(IntPtr h, IntPtr lp) {
 			try {
 				if (!IsWindowVisible(h) || IsOwnWindow(h)) return true;
 				string t = WinText(h); string cls = WinClass(h);
+				// 是否保存弹窗（外部进程对话框）：点不保存/Don't Save
+				if (cls == "#32770")
+				{
+					foreach (var b in ChildButtons(h))
+						if (b.Value.IndexOf("不保存") >= 0 || b.Value.IndexOf("Don't Save") >= 0 || b.Value.IndexOf("Dont Save") >= 0)
+						{ Log("  看守：保存弹窗点「" + b.Value + "」"); SendMessage(b.Key, BM_CLICK, IntPtr.Zero, IntPtr.Zero); }
+					return true;
+				}
 				if (cls == "Notepad" || t.EndsWith(" - Notepad") || t.EndsWith(" - 记事本"))
-				{ Log("  看守：关外部记事本窗口 \"" + t + "\""); PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }
+				{
+					if (!handledViewers.Contains(h))
+					{
+						handledViewers.Add(h);
+						// 从标题取文件名，在桌面找导出文件验内容
+						string fname = t.Replace(" - Notepad","").Replace(" - 记事本","").Trim();
+						string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), fname);
+						bool ok = false; string detail = "";
+						try {
+							if (File.Exists(path))
+							{
+								string txt = File.ReadAllText(path);
+								string[] keys = new string[]{"电脑系统信息","激活状态","BIOS 序列号","硬盘健康"};
+								int hit = 0; foreach (string k in keys) if (txt.IndexOf(k) >= 0) hit++;
+								ok = txt.Length > 100 && hit >= 3;
+								detail = "文件=" + fname + " 长度=" + txt.Length + " 关键字段命中=" + hit + "/4";
+							}
+							else detail = "桌面没找到导出文件 " + fname;
+						} catch (Exception ex) { detail = "读导出文件失败: " + ex.Message; }
+						notepadVerified = ok; notepadVerifyDetail = detail;
+						Log("  看守：记事本验证 " + (ok ? "PASS" : "FAIL") + " " + detail + "，真关闭窗口");
+					}
+					PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+				}
 			} catch { }
 			return true;
 		}, IntPtr.Zero);
@@ -598,6 +632,7 @@ internal static class WinTest
 			detail += " 期望文本[" + expectText + "]=" + (has ? "有" : "无");
 			ok = ok && has;
 		}
+		if (btnPart == "系统信息导出") { detail += " 记事本导出验证=" + (notepadVerified ? "PASS" : "FAIL") + "(" + notepadVerifyDetail + ")"; ok = ok && notepadVerified; }
 		Shot("click_" + Sanitize(btnPart));
 		Result(btnPart, ok, detail);
 	}
