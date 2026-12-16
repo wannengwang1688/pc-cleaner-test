@@ -94,6 +94,7 @@ internal static class WinTest
 	private static volatile bool abortBatch = false;
 	private static volatile bool autoConfirmYes = false;
 	private static readonly System.Collections.Generic.HashSet<string> seenDialogTitles = new System.Collections.Generic.HashSet<string>();
+	private static readonly List<string> seenDialogBodies = new List<string>();
 	private static string abortReason = "";
 	// 主窗句柄（Shown 里在 UI 线程上抓一次）。看守线程关弹窗只认这个句柄，绝不碰主窗。
 	private static IntPtr mainHwnd = IntPtr.Zero;
@@ -273,7 +274,9 @@ internal static class WinTest
 				foreach (var kv in dlgs)
 				{
 					lock (seenDialogTitles) seenDialogTitles.Add(kv.Value);
-					if (!seenAt.ContainsKey(kv.Key)) { seenAt[kv.Key] = DateTime.Now; attempts[kv.Key] = 0; Shot("dlg_" + Sanitize(kv.Value)); Log("  看守：发现弹窗 \"" + kv.Value + "\" 句柄=" + kv.Key); }
+					if (!seenAt.ContainsKey(kv.Key)) { seenAt[kv.Key] = DateTime.Now; attempts[kv.Key] = 0; Shot("dlg_" + Sanitize(kv.Value)); Log("  看守：发现弹窗 \"" + kv.Value + "\" 句柄=" + kv.Key);
+						string body=""; EnumChildWindows(kv.Key, delegate(IntPtr ch, IntPtr lp2){ try{ string ct=WinText(ch); if(ct.Length>1) body+=ct+" | "; }catch{} return true; }, IntPtr.Zero);
+						lock(seenDialogBodies) seenDialogBodies.Add(kv.Value+" :: "+body); Log("  看守：弹窗内容 ["+body+"]"); }
 					double age = (DateTime.Now - seenAt[kv.Key]).TotalSeconds;
 					if (age > 1.5)
 					{
@@ -741,6 +744,38 @@ internal static class WinTest
 		});
 		Result("V3370 弹窗分区齐全不溢出", missing.Count == 0 && overflow == 0,
 			"缺失=[" + string.Join(",", missing.ToArray()) + "] 溢出控件=" + overflow + " " + overflowDesc + " 弹窗客户区=" + wiz.ClientSize.Width + "x" + wiz.ClientSize.Height);
+
+		// V3.3.71 专项：状态从检测中变已装好/待装、无未做、已装软件标已装不勾选
+		{
+			DateTime ws = DateTime.Now; string statusAll = ""; bool settled = false;
+			while ((DateTime.Now - ws).TotalSeconds < 90)
+			{
+				statusAll = string.Join(" | ", ControlTexts(wiz).ToArray());
+				if (statusAll.IndexOf("检测中") < 0 && (statusAll.IndexOf("已装好") >= 0 || statusAll.IndexOf("待装") >= 0)) { settled = true; break; }
+				Thread.Sleep(1000);
+			}
+			Shot("v3371_status");
+			Log("  V3371 弹窗状态文字: " + statusAll);
+			Result("V3371 步骤状态识别", settled && statusAll.IndexOf("未做") < 0 && statusAll.IndexOf("自己选") >= 0,
+				"已落定=" + settled + " 无未做=" + (statusAll.IndexOf("未做") < 0) + " 有自己选=" + (statusAll.IndexOf("自己选") >= 0) + " 用时" + (int)(DateTime.Now-ws).TotalSeconds + "s");
+			// 软件列表：已装标（已装）且未勾选；无（检测中…）残留
+			string itemsDesc = ""; bool itemsOk = true; bool foundList = false;
+			InvokeOnUI(delegate {
+				foreach (Control c in FindAll(wiz, x => x is CheckedListBox, new List<Control>()))
+				{
+					CheckedListBox clb = (CheckedListBox)c; foundList = true;
+					for (int i = 0; i < clb.Items.Count; i++)
+					{
+						string it = clb.Items[i].ToString(); bool chk = clb.GetItemChecked(i);
+						itemsDesc += it + (chk ? "[勾]" : "[ ]") + " ";
+						if (it.IndexOf("检测中") >= 0) itemsOk = false;
+						if (it.IndexOf("（已装）") >= 0 && chk) itemsOk = false;
+					}
+				}
+			});
+			Log("  V3371 软件列表: " + itemsDesc);
+			Result("V3371 已装软件不勾选", foundList && itemsOk, "列表=" + itemsDesc);
+		}
 		// 4 五分支逐个打开装机助手、验证标题和分支按钮、真关闭
 		string[] branches = new string[]{"游戏电脑","直播电脑","视频制作","编程电脑","AI发烧友"};
 		foreach (string br in branches)
@@ -839,6 +874,10 @@ internal static class WinTest
 			}
 			autoConfirmYes = false;
 			Shot("v3370_auto_done");
+			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
+			Log("  V3371 汇总弹窗内容: " + bodies);
+			Result("V3371 全自动汇总跳过说明", bodies.IndexOf("跳过") >= 0 || bodies.IndexOf("已装好") >= 0 || bodies.IndexOf("取消") >= 0,
+				"汇总含跳过/已装好/取消=" + (bodies.IndexOf("跳过") >= 0 || bodies.IndexOf("已装好") >= 0 || bodies.IndexOf("取消") >= 0));
 			Result("V3370 全自动进度可取消", pf != null && hasProgress && cancelClicked && back,
 				"进度窗=" + (pf != null) + " 有进度条=" + hasProgress + " 取消已点=" + cancelClicked + " 汇总后回弹窗=" + back + " 用时" + (int)(DateTime.Now - ps).TotalSeconds + "s");
 		}
