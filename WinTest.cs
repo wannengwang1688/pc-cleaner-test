@@ -43,7 +43,7 @@ internal static class WinTest
 	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
 	[DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 	private static bool IsOwnWindow(IntPtr h) { try { uint pid; GetWindowThreadProcessId(h, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; } catch { return false; } }
-	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") != "all"; } }
+	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") == "remaining12"; } }
 	private static volatile bool notepadVerified = false;
 	private static string notepadVerifyDetail = "记事本未出现";
 	private static readonly System.Collections.Generic.HashSet<IntPtr> handledViewers = new System.Collections.Generic.HashSet<IntPtr>();
