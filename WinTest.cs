@@ -621,6 +621,7 @@ internal static class WinTest
 			return;
 		}
 		if (page != null) ClickNav(page);
+		if (btnPart == "系统信息导出") { notepadVerified = false; notepadVerifyDetail = "记事本未出现"; }
 		string before = AllText();
 		Button b = FindBtnContains(form, btnPart);
 		if (b == null) { Result(btnPart, false, "按钮没找到"); return; }
@@ -636,7 +637,21 @@ internal static class WinTest
 			detail += " 期望文本[" + expectText + "]=" + (has ? "有" : "无");
 			ok = ok && has;
 		}
-		if (btnPart == "系统信息导出") { detail += " 记事本导出验证=" + (notepadVerified ? "PASS" : "FAIL") + "(" + notepadVerifyDetail + ")"; ok = ok && notepadVerified; }
+		if (btnPart == "系统信息导出")
+		{
+			// 判定前等记事本验证完成（最长30秒）：导出后记事本可能晚几秒才出现，
+			// 不能在它出现前就判 FAIL。轮询看守验证状态，验证有结论（PASS或明确FAIL）才判定。
+			DateTime waitStart = DateTime.Now;
+			while ((DateTime.Now - waitStart).TotalSeconds < 30 && notepadVerifyDetail == "记事本未出现")
+			{
+				CloseExternalViewers();
+				if (notepadVerifyDetail != "记事本未出现") break;
+				Thread.Sleep(500);
+			}
+			CloseExternalViewers();
+			detail += " 记事本导出验证=" + (notepadVerified ? "PASS" : "FAIL") + "(" + notepadVerifyDetail + ", 等待" + (int)(DateTime.Now - waitStart).TotalSeconds + "s)";
+			ok = ok && notepadVerified;
+		}
 		Shot("click_" + Sanitize(btnPart));
 		Result(btnPart, ok, detail);
 	}
