@@ -67,9 +67,17 @@ internal static class WinTest
 					if (!handledViewers.Contains(h))
 					{
 						handledViewers.Add(h);
-						// 从标题取文件名，在桌面找导出文件验内容
-						string fname = t.Replace(" - Notepad","").Replace(" - 记事本","").Trim();
-						string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), fname);
+						// 新版记事本标题是 Untitled，不能按标题取文件名；按桌面最新系统信息导出文件验内容
+						string fname = ""; string path = "";
+						try {
+							string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+							DateTime newest = DateTime.MinValue;
+							foreach (string f in Directory.GetFiles(desktop, "系统信息-*.txt"))
+							{
+								DateTime wt = File.GetLastWriteTime(f);
+								if (wt > newest) { newest = wt; path = f; fname = Path.GetFileName(f); }
+							}
+						} catch { }
 						bool ok = false; string detail = "";
 						try {
 							if (File.Exists(path))
@@ -80,7 +88,7 @@ internal static class WinTest
 								ok = txt.Length > 100 && hit >= 3;
 								detail = "文件=" + fname + " 长度=" + txt.Length + " 关键字段命中=" + hit + "/4";
 							}
-							else detail = "桌面没找到导出文件 " + fname;
+							else detail = "桌面没找到系统信息导出文件（记事本标题=" + t + "）";
 						} catch (Exception ex) { detail = "读导出文件失败: " + ex.Message; }
 						notepadVerified = ok; notepadVerifyDetail = detail;
 						Log("  看守：记事本验证 " + (ok ? "PASS" : "FAIL") + " " + detail + "，真关闭窗口");
