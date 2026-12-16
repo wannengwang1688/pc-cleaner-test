@@ -7,6 +7,10 @@ on:
         description: '源码 zip 直链（默认 GitHub 上的最新版）'
         required: false
         default: 'https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.56/source-V3.3.56.zip'
+      only_remaining:
+        description: '只测剩余12项（true/false）'
+        required: false
+        default: 'false'
   push:
     branches: [ main ]
 
@@ -72,6 +76,7 @@ jobs:
         run: |
           # 试点：托管 runner 的桌面会话可能不完整，WinTest 会把会话状态写进 test.log，跑不起来先看日志再定方案
           # WinTest 自带 8 分钟看门狗（超时强制退出码 2），这里再加 5 分钟步骤超时，双保险，别再烧满 30 分钟
+          if ("${{ github.event.inputs.only_remaining }}" -eq "true") { $env:WINTEST_ONLY = "remaining12" }
           $p = Start-Process -FilePath ".\WinTest.exe" -PassThru -Wait
           Write-Host "Test process exited with code $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "WinTest exited with code $($p.ExitCode), see test.log" }
