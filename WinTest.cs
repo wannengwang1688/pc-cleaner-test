@@ -41,6 +41,22 @@ internal static class WinTest
 	[DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hWnd);
 	[DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
 	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+	[DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+	private static bool IsOwnWindow(IntPtr h) { try { uint pid; GetWindowThreadProcessId(h, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; } catch { return false; } }
+	private static bool OnlyRemaining { get { return Environment.GetEnvironmentVariable("WINTEST_ONLY") == "remaining12"; } }
+	// 关外部记事本等程序窗口（系统信息导出自动打开 txt）：按标题/类名识别，非本进程才关
+	private static void CloseExternalViewers()
+	{
+		EnumWindows(delegate(IntPtr h, IntPtr lp) {
+			try {
+				if (!IsWindowVisible(h) || IsOwnWindow(h)) return true;
+				string t = WinText(h); string cls = WinClass(h);
+				if (cls == "Notepad" || t.EndsWith(" - Notepad") || t.EndsWith(" - 记事本"))
+				{ Log("  看守：关外部记事本窗口 \"" + t + "\""); PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }
+			} catch { }
+			return true;
+		}, IntPtr.Zero);
+	}
 	private static volatile bool abortBatch = false;
 	private static string abortReason = "";
 	// 主窗句柄（Shown 里在 UI 线程上抓一次）。看守线程关弹窗只认这个句柄，绝不碰主窗。
@@ -149,7 +165,7 @@ internal static class WinTest
 		var d = new Dictionary<IntPtr,string>();
 		EnumWindows(delegate(IntPtr h, IntPtr lp) {
 			try {
-				if (!IsWindowVisible(h) || h == mainHwnd) return true;
+				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.IndexOf("电脑工具包") >= 0) return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("系统优化") >= 0) return true;
@@ -212,6 +228,7 @@ internal static class WinTest
 			Thread.Sleep(600);
 			try
 			{
+				CloseExternalViewers();
 				var dlgs = ListDialogs();
 				// 清理已消失
 				var gone = new List<IntPtr>();
@@ -267,6 +284,14 @@ internal static class WinTest
 		{
 			Thread.Sleep(4000);
 			Shot("01_main");
+			if (OnlyRemaining)
+			{
+				Step("只测剩余12项（系统信息导出起）");
+				ClickAll();
+				Step("全部跑完"); Log("DONE"); done = true; Thread.Sleep(1000);
+				InvokeOnUI(delegate { form.Close(); });
+				return;
+			}
 			Step("W1 主窗口版本号");
 			InvokeOnUI(delegate { Log("  窗口标题: " + form.Text); });
 
@@ -527,7 +552,9 @@ internal static class WinTest
 		while ((DateTime.Now - start).TotalSeconds < timeoutSec)
 		{
 			Thread.Sleep(700);
-			string title = ForegroundTitle();
+			CloseExternalViewers();
+			IntPtr fg = GetForegroundWindow();
+			string title = IsOwnWindow(fg) ? ForegroundTitle() : "";
 			if (title != "" && title.IndexOf("电脑工具包") < 0) seen.Add(title);
 			int openForms = 0;
 			try { InvokeOnUI(delegate { openForms = Application.OpenForms.Count; }); } catch { }
@@ -578,6 +605,22 @@ internal static class WinTest
 	private static void ClickAll()
 	{
 		Step("逐个点击测试开始");
+		if (OnlyRemaining)
+		{
+			ClickNav("工具箱"); Shot("06_toolbox");
+			string[][] rest = new string[][] {
+				new string[]{"系统信息导出","90"}, new string[]{"离线装网卡驱动","30"},
+				new string[]{"下载无线驱动包","30"}, new string[]{"网络一键修复","30"},
+				new string[]{"Windows更新修复","30"}, new string[]{"打印机修复","90"},
+				new string[]{"蓝屏日志","90"}, new string[]{"屏幕坏点测试","30"},
+				new string[]{"键盘测试","30"}, new string[]{"摄像头麦克风","90"},
+				new string[]{"U盘测速","30"}, new string[]{"内存诊断","30"},
+			};
+			foreach (string[] t in rest) { ClickNav("工具箱"); ClickTest(null, t[0], int.Parse(t[1]), null); }
+			Log("CLICKALL 汇总 PASS=" + passCount + " FAIL=" + failCount + " SKIP=" + skipCount);
+			if (failCount > 0) Log("CLICKALL 有失败项，见上面 RESULT FAIL");
+			return;
+		}
 		// 主页面只读/安全项真执行，危险项只验证弹窗后由看守取消
 		ClickTest("垃圾清理", "扫描", 90, null);
 		ClickTest(null, "开始清理", 30, null);       // 确认框 -> 看守取消
