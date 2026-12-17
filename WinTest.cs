@@ -1054,8 +1054,6 @@ internal static class WinTest
 			Result("V3375 取消测试痕迹清理", !File.Exists(target) && !File.Exists(part), "Downloads 无测试残留");
 		}
 		catch (Exception ex) { Result("V3375 直链下载进度窗取消", false, ex.Message); }
-	}
-
 		// 3 官网直链表：微信等走官网，不走微软商店/winget
 		try
 		{
@@ -1099,6 +1097,7 @@ internal static class WinTest
 		}
 		catch (Exception ex) { Result("V3375 微信双开新版路径", false, ex.Message); }
 
+	}
 	private static void ClickAll()
 	{
 		Step("逐个点击测试开始");
