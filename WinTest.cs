@@ -1410,8 +1410,7 @@ internal static class WinTest
 		if (stress == null) Result("CPU 压力测试", false, "按钮没找到");
 		else
 		{
-			ClickAsync(stress); Thread.Sleep(6000);
-			Button stop = FindBtnContains(form, "停止烤机");
+			ClickAsync(stress); Button stop = null; for (int i=0;i<30 && stop==null;i++){ Thread.Sleep(1000); stop = FindBtnContains(form, "停止烤机"); }
 			bool ok = stop != null;
 			if (stop != null) { ClickAsync(stop); Thread.Sleep(3000); }
 			WaitSettled(20);
