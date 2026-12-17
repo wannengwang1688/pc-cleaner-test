@@ -213,6 +213,7 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.IndexOf("电脑工具包") >= 0) return true;
+				if (title.IndexOf("安装教程") >= 0) return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
@@ -288,7 +289,7 @@ internal static class WinTest
 						string body=""; EnumChildWindows(kv.Key, delegate(IntPtr ch, IntPtr lp2){ try{ string ct=WinText(ch); if(ct.Length>1) body+=ct+" | "; }catch{} return true; }, IntPtr.Zero);
 						lock(seenDialogBodies) seenDialogBodies.Add(kv.Value+" :: "+body); Log("  看守：弹窗内容 ["+body+"]"); }
 					double age = (DateTime.Now - seenAt[kv.Key]).TotalSeconds;
-					if (age > 1.5)
+					if (age > 4)
 					{
 						attempts[kv.Key]++;
 						ClickDialogButton(kv.Key, kv.Value);
