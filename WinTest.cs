@@ -940,7 +940,7 @@ internal static class WinTest
 		ClickAsync(btn); Thread.Sleep(2000);
 		Form cf = WaitForm("照片视频转换", 5);
 		List<string> cbtns = new List<string>();
-		if (cf != null) InvokeOnUI(delegate { foreach (Control c in FindAll(cf, x => x is Button, new List<Control>())) cbtns.Add(((Button)c).Text); });
+		for (int i = 0; i < 10 && cbtns.Count == 0; i++) { if (cf != null) InvokeOnUI(delegate { foreach (Control c in FindAll(cf, x => x is Button, new List<Control>())) cbtns.Add(((Button)c).Text); }); if (cbtns.Count == 0) Thread.Sleep(500); }
 		Shot("v3373_convert_dialog");
 		Log("  转换弹窗按钮: " + string.Join(" | ", cbtns.ToArray()));
 		Result("V3373 转换弹窗", cf != null && cbtns.Exists(t => t.IndexOf("选文件夹") >= 0) && cbtns.Exists(t => t.IndexOf("选文件") >= 0) && cbtns.Exists(t => t.IndexOf("开始转换") >= 0), "窗口=" + (cf != null) + " 按钮=" + string.Join("/", cbtns.ToArray()));
@@ -1090,16 +1090,21 @@ internal static class WinTest
 			try { Directory.Delete(root, true); } catch { }
 			lock (seenDialogBodies) seenDialogBodies.Clear();
 			if (File.Exists(vbs)) System.Diagnostics.Process.Start("wscript.exe", "\"" + vbs + "\"");
-			Thread.Sleep(4000);
 			string bodies4 = "";
-			EnumWindows(delegate(IntPtr h, IntPtr lp) {
-				try {
-					if (!IsWindowVisible(h)) return true;
-					if (WinText(h).IndexOf("微信双开") < 0) return true;
-					EnumChildWindows(h, delegate(IntPtr ch, IntPtr lp2) { try { string ct = WinText(ch); if (ct.Length > 1) bodies4 += ct + " | "; } catch { } return true; }, IntPtr.Zero);
-				} catch { }
-				return true;
-			}, IntPtr.Zero);
+			for (int i = 0; i < 20 && bodies4.Length == 0; i++)
+			{
+				Thread.Sleep(500);
+				EnumWindows(delegate(IntPtr h, IntPtr lp) {
+					try {
+						if (!IsWindowVisible(h)) return true;
+						if (WinText(h).IndexOf("微信双开") < 0) return true;
+						EnumChildWindows(h, delegate(IntPtr ch, IntPtr lp2) { try { string ct = WinText(ch); if (ct.Length > 1) bodies4 += ct + " | "; } catch { } return true; }, IntPtr.Zero);
+					} catch { }
+					return true;
+				}, IntPtr.Zero);
+			}
+			Shot("v3375_dual_missing");
+			Log("  双开失效诊断 wscript进程=" + System.Diagnostics.Process.GetProcessesByName("wscript").Length + " bodies4=" + bodies4);
 			foreach (var wp in System.Diagnostics.Process.GetProcessesByName("wscript")) { try { wp.Kill(); } catch { } }
 			Thread.Sleep(1000);
 			bool friendly = bodies4.IndexOf("没找到微信") >= 0 && bodies4.IndexOf("80070002") < 0;
