@@ -1081,6 +1081,8 @@ internal static class WinTest
 			Thread.Sleep(2000);
 			string vbs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "微信双开.vbs");
 			string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "微信双开.lnk");
+			string lnk2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WeChatDual.lnk");
+			if (!File.Exists(lnk) && File.Exists(lnk2)) lnk = lnk2;
 			string vbsText = File.Exists(vbs) ? File.ReadAllText(vbs) : "";
 			string bodies3; lock (seenDialogBodies) bodies3 = string.Join("\n", seenDialogBodies.ToArray());
 			bool genOk = File.Exists(vbs) && File.Exists(lnk) && vbsText.IndexOf("Weixin") >= 0 && bodies3.IndexOf("已装到桌面") >= 0;
@@ -1105,6 +1107,7 @@ internal static class WinTest
 			Result("V3375 微信双开新版路径", genOk && friendly, "生成脚本+快捷方式=" + genOk + " 路径失效弹人话=" + friendly);
 			try { File.Delete(vbs); } catch { }
 			try { File.Delete(lnk); } catch { }
+			try { File.Delete(lnk2); } catch { }
 			try { Directory.Delete(@"C:\Program Files\Tencent", true); } catch { }
 			Result("V3375 双开测试痕迹清理", !File.Exists(vbs) && !File.Exists(lnk) && !Directory.Exists(root), "假微信/脚本/快捷方式已清");
 		}
