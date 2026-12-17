@@ -1007,23 +1007,23 @@ internal static class WinTest
 		try
 		{
 			lock (seenDialogBodies) seenDialogBodies.Clear();
-			var mi = typeof(MainForm).GetMethod("WingetInstallApp", BindingFlags.NonPublic | BindingFlags.Instance);
-			form.BeginInvoke((MethodInvoker)delegate { mi.Invoke(form, new object[] { "取消测试应用", "Microsoft.PowerToys" }); });
+			var mi = typeof(MainForm).GetMethod("DownloadAndInstallApp", BindingFlags.NonPublic | BindingFlags.Instance);
+			form.BeginInvoke((MethodInvoker)delegate { mi.Invoke(form, new object[] { "微信", "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe" }); });
 			bool pathOk = ClickBtnFast("选择安装路径", "确定安装", 15);
-			Form pf = WaitForm("安装 取消测试应用", 20);
+			Form pf = WaitForm("下载 微信", 20);
 			Button cancelBtn = pf != null ? FindBtnContains(pf, "取消") : null;
 			Shot("v3375_install_cancel");
 			bool clicked = false;
 			if (cancelBtn != null) { Thread.Sleep(3000); ClickAsync(cancelBtn); clicked = true; }
-			bool gone = WaitFormGone("安装 取消测试应用", 60);
+			bool gone = WaitFormGone("下载 微信", 60);
 			Thread.Sleep(3000);
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
 			int wingetLeft = System.Diagnostics.Process.GetProcessesByName("winget").Length;
 			Log("  应用安装取消 bodies=" + bodies + " winget残留=" + wingetLeft);
-			Result("V3375 应用安装进度窗取消", pathOk && pf != null && cancelBtn != null && clicked && gone && bodies.IndexOf("已取消安装") >= 0 && wingetLeft == 0,
-				"选路径=" + pathOk + " 进度窗=" + (pf != null) + " 取消按钮=" + (cancelBtn != null) + " 已点=" + clicked + " 窗已关=" + gone + " 已取消弹窗=" + (bodies.IndexOf("已取消安装") >= 0) + " winget残留进程=" + wingetLeft);
+			Result("V3375 微信官网下载进度窗取消", pathOk && pf != null && cancelBtn != null && clicked && gone && bodies.IndexOf("已取消下载") >= 0 && wingetLeft == 0,
+				"选路径=" + pathOk + " 进度窗=" + (pf != null) + " 取消按钮=" + (cancelBtn != null) + " 已点=" + clicked + " 窗已关=" + gone + " 已取消弹窗=" + (bodies.IndexOf("已取消下载") >= 0) + " winget残留进程=" + wingetLeft);
 		}
-		catch (Exception ex) { Result("V3375 应用安装进度窗取消", false, ex.Message); }
+		catch (Exception ex) { Result("V3375 微信官网下载进度窗取消", false, ex.Message); }
 		// 2 直链下载进度窗真点取消：136MB 无线包下载中取消，.part 清掉、不打开安装、状态说清
 		try
 		{
@@ -1055,6 +1055,49 @@ internal static class WinTest
 		}
 		catch (Exception ex) { Result("V3375 直链下载进度窗取消", false, ex.Message); }
 	}
+
+		// 3 官网直链表：微信等走官网，不走微软商店/winget
+		try
+		{
+			var f = typeof(MainForm).GetField("appDownload", BindingFlags.NonPublic | BindingFlags.Static);
+			var dict = (System.Collections.Generic.Dictionary<string,string>)f.GetValue(null);
+			string wx; bool hasWx = dict.TryGetValue("微信", out wx);
+			Result("V3375 官网直链表", dict.Count >= 30 && hasWx && wx.IndexOf("dldir1.qq.com") >= 0 && !dict.ContainsKey("WhatsApp"),
+				"官网直链数=" + dict.Count + " 微信=" + (hasWx ? wx : "无"));
+		}
+		catch (Exception ex) { Result("V3375 官网直链表", false, ex.Message); }
+		// 4 微信双开：新版路径 Tencent\Weixin\版本子目录\Weixin.exe 能找到并生成脚本；删掉微信后双击脚本只弹人话不报80070002
+		try
+		{
+			string root = @"C:\Program Files\Tencent\Weixin";
+			string verDir = Path.Combine(root, "4.1.0.0");
+			Directory.CreateDirectory(verDir);
+			string fakeExe = Path.Combine(verDir, "Weixin.exe");
+			File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe"), fakeExe, true);
+			lock (seenDialogBodies) seenDialogBodies.Clear();
+			var mi3 = typeof(MainForm).GetMethod("CreateWeChatDualShortcut", BindingFlags.NonPublic | BindingFlags.Instance);
+			InvokeOnUI(delegate { mi3.Invoke(form, null); });
+			Thread.Sleep(2000);
+			string vbs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "微信双开.vbs");
+			string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "微信双开.lnk");
+			string vbsText = File.Exists(vbs) ? File.ReadAllText(vbs) : "";
+			string bodies3; lock (seenDialogBodies) bodies3 = string.Join("\n", seenDialogBodies.ToArray());
+			bool genOk = File.Exists(vbs) && File.Exists(lnk) && vbsText.IndexOf("Weixin") >= 0 && bodies3.IndexOf("已装到桌面") >= 0;
+			// 模拟微信更新/卸载后旧路径失效：删假微信，真跑脚本，应弹没找到微信而不是80070002
+			try { Directory.Delete(root, true); } catch { }
+			lock (seenDialogBodies) seenDialogBodies.Clear();
+			if (File.Exists(vbs)) System.Diagnostics.Process.Start("wscript.exe", "\"" + vbs + "\"");
+			Thread.Sleep(4000);
+			string bodies4; lock (seenDialogBodies) bodies4 = string.Join("\n", seenDialogBodies.ToArray());
+			bool friendly = bodies4.IndexOf("没找到微信") >= 0 && bodies4.IndexOf("80070002") < 0;
+			Log("  双开 bodies=" + bodies3 + " | 失效后=" + bodies4);
+			Result("V3375 微信双开新版路径", genOk && friendly, "生成脚本+快捷方式=" + genOk + " 路径失效弹人话=" + friendly);
+			try { File.Delete(vbs); } catch { }
+			try { File.Delete(lnk); } catch { }
+			try { Directory.Delete(@"C:\Program Files\Tencent", true); } catch { }
+			Result("V3375 双开测试痕迹清理", !File.Exists(vbs) && !File.Exists(lnk) && !Directory.Exists(root), "假微信/脚本/快捷方式已清");
+		}
+		catch (Exception ex) { Result("V3375 微信双开新版路径", false, ex.Message); }
 
 	private static void ClickAll()
 	{
