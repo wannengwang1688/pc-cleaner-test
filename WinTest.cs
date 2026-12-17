@@ -1040,7 +1040,7 @@ internal static class WinTest
 			Button cancelBtn = pf != null ? FindBtnContains(pf, "取消") : null;
 			Shot("v3375_download_cancel");
 			bool clicked = false;
-			if (cancelBtn != null) { Thread.Sleep(3000); ClickAsync(cancelBtn); clicked = true; }
+			if (cancelBtn != null) { Thread.Sleep(300); ClickAsync(cancelBtn); clicked = true; }
 			bool gone = WaitFormGone("下载 取消测试下载", 60);
 			Thread.Sleep(3000);
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
@@ -1051,6 +1051,7 @@ internal static class WinTest
 				"选路径=" + pathOk + " 进度窗=" + (pf != null) + " 取消按钮=" + (cancelBtn != null) + " 已点=" + clicked + " 窗已关=" + gone + " 已取消弹窗=" + (bodies.IndexOf("已取消下载") >= 0) + " part已删=" + partGone + " 未生成安装包=" + targetGone);
 			try { File.Delete(target); } catch { }
 			try { File.Delete(part); } catch { }
+			try { Directory.Delete(Path.Combine(dl, "nic-drivers-v1"), true); } catch { }
 			Result("V3375 取消测试痕迹清理", !File.Exists(target) && !File.Exists(part), "Downloads 无测试残留");
 		}
 		catch (Exception ex) { Result("V3375 直链下载进度窗取消", false, ex.Message); }
@@ -1073,6 +1074,8 @@ internal static class WinTest
 			string fakeExe = Path.Combine(verDir, "Weixin.exe");
 			File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe"), fakeExe, true);
 			lock (seenDialogBodies) seenDialogBodies.Clear();
+			var findMi = typeof(MainForm).GetMethod("FindWeChatExe", BindingFlags.NonPublic | BindingFlags.Static);
+			Log("  FindWeChatExe=" + findMi.Invoke(null, null));
 			var mi3 = typeof(MainForm).GetMethod("CreateWeChatDualShortcut", BindingFlags.NonPublic | BindingFlags.Instance);
 			InvokeOnUI(delegate { mi3.Invoke(form, null); });
 			Thread.Sleep(2000);
@@ -1086,7 +1089,17 @@ internal static class WinTest
 			lock (seenDialogBodies) seenDialogBodies.Clear();
 			if (File.Exists(vbs)) System.Diagnostics.Process.Start("wscript.exe", "\"" + vbs + "\"");
 			Thread.Sleep(4000);
-			string bodies4; lock (seenDialogBodies) bodies4 = string.Join("\n", seenDialogBodies.ToArray());
+			string bodies4 = "";
+			EnumWindows(delegate(IntPtr h, IntPtr lp) {
+				try {
+					if (!IsWindowVisible(h)) return true;
+					if (WinText(h).IndexOf("微信双开") < 0) return true;
+					EnumChildWindows(h, delegate(IntPtr ch, IntPtr lp2) { try { string ct = WinText(ch); if (ct.Length > 1) bodies4 += ct + " | "; } catch { } return true; }, IntPtr.Zero);
+				} catch { }
+				return true;
+			}, IntPtr.Zero);
+			foreach (var wp in System.Diagnostics.Process.GetProcessesByName("wscript")) { try { wp.Kill(); } catch { } }
+			Thread.Sleep(1000);
 			bool friendly = bodies4.IndexOf("没找到微信") >= 0 && bodies4.IndexOf("80070002") < 0;
 			Log("  双开 bodies=" + bodies3 + " | 失效后=" + bodies4);
 			Result("V3375 微信双开新版路径", genOk && friendly, "生成脚本+快捷方式=" + genOk + " 路径失效弹人话=" + friendly);
