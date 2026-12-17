@@ -213,11 +213,13 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.IndexOf("电脑工具包") >= 0) return true;
-				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0 || title.IndexOf("照片视频转换") >= 0) return true;
+				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
 				if (cls != "#32770" && !cls.StartsWith("WindowsForms10")) return true;
 				if (IsBusyForm(title)) return true;
+				// 转换选择窗不关，但同名的缺扩展确认框（是/否/取消）要让看守点否
+				if (title.IndexOf("照片视频转换") >= 0) { foreach (var b in ChildButtons(h)) if (b.Value.IndexOf("开始转换") >= 0) return true; }
 				d[h] = title;
 			} catch { }
 			return true;
