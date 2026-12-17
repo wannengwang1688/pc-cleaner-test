@@ -149,10 +149,10 @@ internal static class WinTest
 	// 日志已写进 test.log，工作流的 Upload results（if: always()）照样会传上来。
 	private static void Watchdog()
 	{
-		Thread.Sleep(14 * 60 * 1000);
+		Thread.Sleep(20 * 60 * 1000);
 		if (!done)
 		{
-			Log("WATCHDOG: 14 分钟未跑完，强制退出（最后一步=" + step + "）");
+			Log("WATCHDOG: 20 分钟未跑完，强制退出（最后一步=" + step + "）");
 			Environment.Exit(2);
 		}
 	}
@@ -1119,6 +1119,223 @@ internal static class WinTest
 		catch (Exception ex) { Result("V3375 微信双开新版路径", false, ex.Message); }
 
 	}
+	// ===== V3.3.76 官网下载专项真点击（装机助手五分支去 winget/商店）=====
+	private static Dictionary<string,string> AssistantRows(Form af)
+	{
+		// 行名 -> 安装按钮文字（按同一行 Y 坐标配对）
+		var map = new Dictionary<string,string>();
+		InvokeOnUI(delegate {
+			var btns = FindAll(af, c => c is Button && (((Button)c).Text == "安装" || ((Button)c).Text == "打开官网" || ((Button)c).Text == "已安装" || ((Button)c).Text == "取消安装"), new List<Control>());
+			var labels = FindAll(af, c => c is Label && c.Width == 150, new List<Control>());
+			foreach (Control lb in labels)
+			{
+				Point lp = lb.PointToScreen(Point.Empty);
+				foreach (Control bt in btns)
+				{
+					Point bp = bt.PointToScreen(Point.Empty);
+					if (Math.Abs(bp.Y - lp.Y) < 20) { map[lb.Text] = ((Button)bt).Text; break; }
+				}
+			}
+		});
+		return map;
+	}
+	private static Button AssistantRowButton(Form af, string itemName, string btnText)
+	{
+		Button found = null;
+		InvokeOnUI(delegate {
+			var labels = FindAll(af, c => c is Label && c.Width == 150 && c.Text == itemName, new List<Control>());
+			if (labels.Count == 0) return;
+			Point lp = labels[0].PointToScreen(Point.Empty);
+			foreach (Control bt in FindAll(af, c => c is Button && ((Button)c).Text == btnText, new List<Control>()))
+			{
+				Point bp = bt.PointToScreen(Point.Empty);
+				if (Math.Abs(bp.Y - lp.Y) < 20) { found = (Button)bt; break; }
+			}
+		});
+		return found;
+	}
+	private static bool WaitAssistantSettled(Form af, int timeoutSec)
+	{
+		DateTime start = DateTime.Now;
+		while ((DateTime.Now - start).TotalSeconds < timeoutSec)
+		{
+			string st = "";
+			try { InvokeOnUI(delegate { foreach (Control c in FindAll(af, x => x is Label, new List<Control>())) if (c.Text != null && c.Text.StartsWith("检测完")) st = c.Text; }); } catch { }
+			if (st.Length > 0) { Log("  装机助手检测状态: " + st); return true; }
+			Thread.Sleep(700);
+		}
+		return false;
+	}
+	private static void V3376Test()
+	{
+		Step("V3.3.76 官网下载专项");
+		// 1 版本号 + 代码层封死：winget 安装方法/表不存在，官网直链表在
+		try
+		{
+			string title = ""; InvokeOnUI(delegate { title = form.Text; });
+			bool noWingetCode = typeof(MainForm).GetField("appWinget", BindingFlags.NonPublic | BindingFlags.Static) == null
+				&& typeof(MainForm).GetMethod("WingetInstallApp", BindingFlags.NonPublic | BindingFlags.Instance) == null
+				&& typeof(MainForm).GetMethod("RunWingetCore", BindingFlags.NonPublic | BindingFlags.Static) == null
+				&& typeof(MainForm).GetMethod("EnsureWinget", BindingFlags.NonPublic | BindingFlags.Static) == null
+				&& typeof(SetupAssistantForm).GetMethod("InstallWithWinget", BindingFlags.NonPublic | BindingFlags.Instance) == null;
+			var f = typeof(SetupAssistantForm).GetField("OfficialDownloads", BindingFlags.NonPublic | BindingFlags.Static);
+			var dict = (Dictionary<string,string>)f.GetValue(null);
+			bool linksOk = dict.Count >= 22;
+			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.76") >= 0 && noWingetCode && linksOk,
+				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
+		}
+		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
+		// 2 五分支+AI子分支逐个打开：原 winget 项按钮必须是 安装(官网直链)/打开官网/已安装，且整屏无 winget 字样按钮
+		string[] downloadNames = new string[]{"Steam","微软常用运行库","EPIC 游戏商城","OBS Studio","FFmpeg","PotPlayer","Python","uv","Node.js","pnpm","yarn","bun","deno","Ollama","VS Code",".NET SDK","Java JDK","Go","Rust","Docker","LM Studio"};
+		string[] openSiteNames = new string[]{"剪映","达芬奇","PowerShell 7","Git","CMake","Audacity"};
+		Form af = null;
+		try
+		{
+			form.BeginInvoke((MethodInvoker)delegate { using (SetupAssistantForm f2 = new SetupAssistantForm()) f2.ShowDialog(form); });
+			af = WaitForm("装机助手", 20);
+			if (af == null) { Result("V3376 装机助手打开", false, "窗口没打开"); return; }
+			Thread.Sleep(3000); // 等远程同步（旧远程JSON也不能带回winget，本项一并验证）
+			string dataNote = "";
+			InvokeOnUI(delegate { foreach (Control c in FindAll(af, x => x is Label, new List<Control>())) if (c.Text != null && (c.Text.IndexOf("同步") >= 0 || c.Text.IndexOf("离线") >= 0)) dataNote = c.Text; });
+			Log("  装机助手数据状态: " + dataNote);
+			string[][] branchPlan = new string[][]{
+				new string[]{"游戏电脑"}, new string[]{"直播电脑"}, new string[]{"视频制作电脑"}, new string[]{"编程电脑"},
+				new string[]{"AI发烧友","AI视频"}, new string[]{"AI发烧友","AI声音"}, new string[]{"AI发烧友","AI文本"},
+				new string[]{"AI发烧友","AI"}, new string[]{"AI发烧友","桌面Agent"}
+			};
+			foreach (string[] plan in branchPlan)
+			{
+				string label = string.Join("/", plan);
+				foreach (string bn in plan)
+				{
+					Button bb = FindBtnContains(af, bn);
+					// 分支按钮文字精确匹配，避免 AI 匹配到 AI发烧友
+					InvokeOnUI(delegate { bb = FindButton(af, bn); });
+					if (bb != null) { ClickAsync(bb); Thread.Sleep(1200); }
+				}
+				bool settled = WaitAssistantSettled(af, 90);
+				Shot("v3376_branch_" + Sanitize(label));
+				var rows = AssistantRows(af);
+				List<string> bad = new List<string>(); int checkedDl = 0, checkedSite = 0;
+				foreach (var kv in rows)
+				{
+					if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0) bad.Add(kv.Key + "=" + kv.Value);
+					bool isDl = Array.IndexOf(downloadNames, kv.Key) >= 0;
+					bool isSite = Array.IndexOf(openSiteNames, kv.Key) >= 0;
+					if (isDl) { checkedDl++; if (kv.Value != "安装" && kv.Value != "已安装") bad.Add(kv.Key + "应为安装/已安装实为" + kv.Value); }
+					if (isSite) { checkedSite++; if (kv.Value != "打开官网" && kv.Value != "已安装") bad.Add(kv.Key + "应为打开官网/已安装实为" + kv.Value); }
+				}
+				string rowDesc = "";
+				foreach (var kv in rows) rowDesc += kv.Key + ":" + kv.Value + " ";
+				Log("  分支[" + label + "] 行: " + rowDesc);
+				Result("V3376 分支-" + label, settled && rows.Count > 0 && bad.Count == 0,
+					"检测完=" + settled + " 行数=" + rows.Count + " 直链项核=" + checkedDl + " 打开官网项核=" + checkedSite + (bad.Count > 0 ? " 不符:" + string.Join(",", bad.ToArray()) : ""));
+			}
+			// 3 教程文案：Steam 教程必须是官网说法、无 winget 自动装
+			try
+			{
+				Button gb = null; InvokeOnUI(delegate { gb = FindButton(af, "游戏电脑"); });
+				if (gb != null) { ClickAsync(gb); Thread.Sleep(1000); }
+				WaitAssistantSettled(af, 60);
+				Button tut = AssistantRowButton(af, "Steam", "教程");
+				if (tut == null) Result("V3376 Steam教程文案", false, "教程按钮没找到");
+				else
+				{
+					ClickAsync(tut);
+					Form tf = WaitForm("Steam - 安装教程", 15);
+					string tutText = "";
+					if (tf != null) InvokeOnUI(delegate { foreach (Control c in FindAll(tf, x => x is TextBoxBase, new List<Control>())) tutText += ((TextBoxBase)c).Text; });
+					Shot("v3376_steam_tutorial");
+					if (tf != null) InvokeOnUI(delegate { tf.Close(); });
+					Thread.Sleep(800);
+					Result("V3376 Steam教程文案", tf != null && tutText.IndexOf("官网") >= 0 && tutText.IndexOf("winget 自动") < 0,
+						"教程窗=" + (tf != null) + " 含官网=" + (tutText.IndexOf("官网") >= 0) + " 无winget自动装=" + (tutText.IndexOf("winget 自动") < 0));
+				}
+			}
+			catch (Exception ex) { Result("V3376 Steam教程文案", false, ex.Message); }
+			// 4 打开官网项真点：剪映（视频制作）应打开官网+弹窗明说没有稳定直链；浏览器新进程真关并验证
+			try
+			{
+				Button vb = null; InvokeOnUI(delegate { vb = FindButton(af, "视频制作电脑"); });
+				if (vb != null) { ClickAsync(vb); Thread.Sleep(1000); }
+				WaitAssistantSettled(af, 60);
+				var beforePids = new System.Collections.Generic.HashSet<int>();
+				foreach (string pn in new string[]{"msedge","chrome","firefox"}) foreach (var p in System.Diagnostics.Process.GetProcessesByName(pn)) beforePids.Add(p.Id);
+				lock (seenDialogBodies) seenDialogBodies.Clear();
+				Button siteBtn = AssistantRowButton(af, "剪映", "打开官网");
+				string clipBtnState = AssistantRows(af).ContainsKey("剪映") ? AssistantRows(af)["剪映"] : "无此行";
+				if (siteBtn == null) Result("V3376 剪映打开官网", false, "按钮状态=" + clipBtnState + "（已安装则无法点打开官网）");
+				else
+				{
+					ClickAsync(siteBtn);
+					Thread.Sleep(6000);
+					string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
+					Shot("v3376_capcut_site");
+					var newPids = new List<int>();
+					foreach (string pn in new string[]{"msedge","chrome","firefox"}) foreach (var p in System.Diagnostics.Process.GetProcessesByName(pn)) if (!beforePids.Contains(p.Id)) newPids.Add(p.Id);
+					foreach (int pid in newPids) { try { System.Diagnostics.Process.GetProcessById(pid).Kill(); } catch { } }
+					Thread.Sleep(2000);
+					int leftNew = 0;
+					foreach (int pid in newPids) { try { if (!System.Diagnostics.Process.GetProcessById(pid).HasExited) leftNew++; } catch { } }
+					Log("  剪映打开官网 bodies=" + bodies + " 新浏览器进程=" + newPids.Count + " 关后残留=" + leftNew);
+					Result("V3376 剪映打开官网", bodies.IndexOf("没有稳定官网直链") >= 0 && leftNew == 0,
+						"弹窗明说无直链=" + (bodies.IndexOf("没有稳定官网直链") >= 0) + " 新浏览器进程=" + newPids.Count + " 已真关残留=" + leftNew);
+				}
+			}
+			catch (Exception ex) { Result("V3376 剪映打开官网", false, ex.Message); }
+			// 5 官网直链真下载+真取消：编程分支挑大文件未装项（Ollama/Docker/达芬奇无直链不算），下载中点取消安装
+			try
+			{
+				Button pb = null; InvokeOnUI(delegate { pb = FindButton(af, "编程电脑"); });
+				if (pb != null) { ClickAsync(pb); Thread.Sleep(1000); }
+				WaitAssistantSettled(af, 90);
+				string[] big = new string[]{"Ollama","Docker","VS Code",".NET SDK","Java JDK"};
+				string pick = null; Button pickBtn = null;
+				foreach (string nm in big) { pickBtn = AssistantRowButton(af, nm, "安装"); if (pickBtn != null) { pick = nm; break; } }
+				if (pick == null) Result("V3376 官网直链下载取消", false, "编程分支大文件项都已安装/无安装按钮，无法测下载取消");
+				else
+				{
+					string dl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+					lock (seenDialogBodies) seenDialogBodies.Clear();
+					ClickAsync(pickBtn);
+					bool pathOk = ClickBtnFast("选择安装路径", "确定安装", 15);
+					// 等下载进度出现在状态栏
+					bool downloading = false; string dlStatus = "";
+					DateTime ds = DateTime.Now;
+					while ((DateTime.Now - ds).TotalSeconds < 60 && !downloading)
+					{
+						InvokeOnUI(delegate { foreach (Control c in FindAll(af, x => x is Label, new List<Control>())) if (c.Text != null && c.Text.IndexOf("从官网下载") >= 0) { downloading = true; dlStatus = c.Text; } });
+						if (!downloading) Thread.Sleep(700);
+					}
+					Shot("v3376_official_downloading");
+					Button cancelBtn = AssistantRowButton(af, pick, "取消安装");
+					bool clicked = false;
+					if (cancelBtn != null) { Thread.Sleep(2000); ClickAsync(cancelBtn); clicked = true; }
+					Thread.Sleep(8000);
+					string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
+					string[] parts = Directory.GetFiles(dl, "*.part");
+					int wingetLeft = System.Diagnostics.Process.GetProcessesByName("winget").Length;
+					Log("  官网下载取消 pick=" + pick + " status=" + dlStatus + " bodies=" + bodies + " part残留=" + parts.Length + " winget进程=" + wingetLeft);
+					Result("V3376 官网直链下载取消", pathOk && downloading && cancelBtn != null && clicked && bodies.IndexOf("已取消安装") >= 0 && parts.Length == 0 && wingetLeft == 0,
+						"项=" + pick + " 选路径=" + pathOk + " 官网下载进度=" + downloading + " 取消按钮=" + (cancelBtn != null) + " 已取消弹窗=" + (bodies.IndexOf("已取消安装") >= 0) + " part残留=" + parts.Length + " winget进程=" + wingetLeft);
+					// 清理测试痕迹并验证
+					foreach (string pf2 in parts) { try { File.Delete(pf2); } catch { } }
+					foreach (string fn in new string[]{"OllamaSetup.exe","Docker Desktop Installer.exe","vscodeSetup.exe","dotnet-sdk-win-x64.exe","microsoft-jdk-21-windows-x64.msi"})
+					{ try { File.Delete(Path.Combine(dl, fn)); } catch { } }
+					bool clean = Directory.GetFiles(dl, "*.part").Length == 0;
+					Result("V3376 下载测试痕迹清理", clean, "Downloads 无 .part 残留=" + clean);
+				}
+			}
+			catch (Exception ex) { Result("V3376 官网直链下载取消", false, ex.Message); }
+		}
+		catch (Exception ex) { Result("V3376 装机助手专项", false, ex.Message); }
+		finally
+		{
+			if (af != null) { try { InvokeOnUI(delegate { af.Close(); }); } catch { } }
+			Thread.Sleep(1000);
+		}
+	}
 	private static void ClickAll()
 	{
 		Step("逐个点击测试开始");
@@ -1232,6 +1449,7 @@ internal static class WinTest
 		MediaConvertTest();
 		VcVentoyTest();
 		CancelTest();
+		V3376Test();
 		Log("CLICKALL 汇总 PASS=" + passCount + " FAIL=" + failCount + " SKIP=" + skipCount);
 		if (failCount > 0) Log("CLICKALL 有失败项，见上面 RESULT FAIL");
 	}
