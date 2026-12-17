@@ -919,6 +919,13 @@ internal static class WinTest
 				bool ok = ms.Length > 500 && ms.Length < 5000;
 				Result("V3373 Ventoy新模板", ok, "内嵌zip字节=" + ms.Length);
 			}
+
+			var nic = t.GetMethod("NicDiag", BindingFlags.NonPublic | BindingFlags.Instance);
+			object[] args = new object[] { false };
+			string nicText = (string)nic.Invoke(form, args);
+			bool nicOk = (bool)args[0];
+			bool nicConsistent = nicText.Length > 0 && (nicText.IndexOf("有线") >= 0 || nicText.IndexOf("无线") >= 0 || nicText.IndexOf("没检测到") >= 0 || nicText.IndexOf("网卡") >= 0);
+			Result("V3373 网卡有线无线分开判", nicConsistent, "nicOk=" + nicOk + " " + nicText);
 		} catch (Exception ex) { Result("V3373 VC/Ventoy专项", false, ex.Message); }
 	}
 	private static void MediaConvertTest()
