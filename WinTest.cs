@@ -899,6 +899,32 @@ internal static class WinTest
 	}
 
 
+
+	private static void VcVentoyTest()
+	{
+		try {
+			var t = form.GetType();
+			var arch = t.GetMethod("CheckVcRedistArch", BindingFlags.NonPublic | BindingFlags.Static);
+			var missing = t.GetMethod("VcMissingText", BindingFlags.NonPublic | BindingFlags.Static);
+			bool x64 = (bool)arch.Invoke(null, new object[] { "x64" });
+			bool x86 = (bool)arch.Invoke(null, new object[] { "x86" });
+			string miss = (string)missing.Invoke(null, null);
+			bool consistent = (x64 && x86 && miss == "") || (!x64 && miss.IndexOf("64") >= 0) || (!x86 && miss.IndexOf("32") >= 0);
+			Result(consistent, "V3373 VC运行库分开判", "x64=" + x64 + " x86=" + x86 + " 缺失说明=" + (miss == "" ? "无" : miss));
+			using (var stream = t.Assembly.GetManifestResourceStream("VentoyLocalAccount.zip"))
+			using (var zip = new System.IO.Compression.ZipArchive(stream)) {
+				string xml = "", json = "";
+				foreach (var e in zip.Entries) {
+					using (var r = new System.IO.StreamReader(e.Open())) {
+						if (e.FullName.EndsWith("autounattend.xml")) xml = r.ReadToEnd();
+						if (e.FullName.EndsWith("ventoy.json")) json = r.ReadToEnd();
+					}
+				}
+				bool ok = xml.IndexOf("<Name>lucky</Name>") >= 0 && xml.IndexOf("AcceptEula") < 0 && xml.IndexOf("BypassNRO") >= 0 && json.IndexOf("Windows11_Client_x64_zh-cn_26300_9457.iso") >= 0;
+				Result(ok, "V3373 Ventoy新模板", "xml长度=" + xml.Length + " lucky=" + (xml.IndexOf("lucky")>=0) + " 无AcceptEula=" + (xml.IndexOf("AcceptEula")<0));
+			}
+		} catch (Exception ex) { Result(false, "V3373 VC/Ventoy专项", ex.Message); }
+	}
 	private static void MediaConvertTest()
 	{
 		ClickNav("工具箱");
@@ -1062,6 +1088,7 @@ internal static class WinTest
 			Result("一键装机向导", ok, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
 		}
 		MediaConvertTest();
+		VcVentoyTest();
 		Log("CLICKALL 汇总 PASS=" + passCount + " FAIL=" + failCount + " SKIP=" + skipCount);
 		if (failCount > 0) Log("CLICKALL 有失败项，见上面 RESULT FAIL");
 	}
