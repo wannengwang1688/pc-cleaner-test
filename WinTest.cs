@@ -926,6 +926,10 @@ internal static class WinTest
 			bool nicOk = (bool)args[0];
 			bool nicConsistent = nicText.Length > 0 && (nicText.IndexOf("有线") >= 0 || nicText.IndexOf("无线") >= 0 || nicText.IndexOf("没检测到") >= 0 || nicText.IndexOf("网卡") >= 0);
 			Result("V3373 网卡有线无线分开判", nicConsistent, "nicOk=" + nicOk + " " + nicText);
+
+			var repair = t.GetMethod("AutoNicRepair", BindingFlags.NonPublic | BindingFlags.Instance);
+			string rr = (string)repair.Invoke(form, new object[] { (Action<int,string>)delegate(int p, string m) { }, false });
+			Result("V3373 网卡自动修复", rr.Length > 0, rr);
 		} catch (Exception ex) { Result("V3373 VC/Ventoy专项", false, ex.Message); }
 	}
 	private static void MediaConvertTest()
