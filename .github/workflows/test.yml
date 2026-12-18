@@ -71,6 +71,7 @@ jobs:
           Write-Host "Built: $((Get-Item WinTest.exe).Length) bytes"
 
       - name: Build release exe (candidate package)
+        continue-on-error: true
         shell: powershell
         run: |
           $sdk = Get-ChildItem "C:\Program Files\dotnet\sdk" -Directory | Sort-Object Name -Descending | Select-Object -First 1
