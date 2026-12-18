@@ -1363,7 +1363,7 @@ internal static class WinTest
 	private static List<Control> AllVisibleControls()
 	{
 		List<Control> all = new List<Control>();
-		foreach (Form of in Application.OpenForms) FindAll(of, x => x.Visible && x.Parent != null, all);
+		foreach (Form of in Application.OpenForms) FindAll(of, x => { if (!x.Visible || x.Parent == null) return false; for (Control a = x.Parent; a != null; a = a.Parent) if (!a.Visible) return false; return true; }, all);
 		return all;
 	}
 	// ===== V3.3.78 整屏布局审计：逐页真点导航+截图，查可见控件超出父容器/内容区被日志遮挡 =====
