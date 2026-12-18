@@ -213,7 +213,6 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.IndexOf("电脑工具包") >= 0) return true;
-				if (title.IndexOf("安装教程") >= 0) return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
@@ -289,7 +288,7 @@ internal static class WinTest
 						string body=""; EnumChildWindows(kv.Key, delegate(IntPtr ch, IntPtr lp2){ try{ string ct=WinText(ch); if(ct.Length>1) body+=ct+" | "; }catch{} return true; }, IntPtr.Zero);
 						lock(seenDialogBodies) seenDialogBodies.Add(kv.Value+" :: "+body); Log("  看守：弹窗内容 ["+body+"]"); }
 					double age = (DateTime.Now - seenAt[kv.Key]).TotalSeconds;
-					if (age > 4)
+					if (age > 1.5)
 					{
 						attempts[kv.Key]++;
 						ClickDialogButton(kv.Key, kv.Value);
@@ -1183,7 +1182,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.76") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.77") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
@@ -1410,7 +1409,8 @@ internal static class WinTest
 		if (stress == null) Result("CPU 压力测试", false, "按钮没找到");
 		else
 		{
-			ClickAsync(stress); Button stop = null; for (int i=0;i<30 && stop==null;i++){ Thread.Sleep(1000); stop = FindBtnContains(form, "停止烤机"); }
+			ClickAsync(stress); Thread.Sleep(6000);
+			Button stop = FindBtnContains(form, "停止烤机");
 			bool ok = stop != null;
 			if (stop != null) { ClickAsync(stop); Thread.Sleep(3000); }
 			WaitSettled(20);
