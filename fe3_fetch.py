@@ -26,7 +26,7 @@ resp=post(BASE,"GetCookie","<User />",f"<oldCookie></oldCookie><lastChange>{fmt(
 cookie=re.search(r'<EncryptedData>(.*?)</EncryptedData>',resp,re.S).group(1)
 body=f'''<cookie><Expiration>2045-03-11T02:02:48Z</Expiration><EncryptedData>{html.escape(cookie)}</EncryptedData></cookie><parameters><ExpressQuery>false</ExpressQuery>{intlist("InstalledNonLeafUpdateIDs",NONLEAF)}{intlist("OtherCachedUpdateIDs",CACHED)}<SkipSoftwareSync>false</SkipSoftwareSync><NeedTwoGroupOutOfScopeUpdates>true</NeedTwoGroupOutOfScopeUpdates><FilterAppCategoryIds><CategoryIdentifier><Id>{cat}</Id></CategoryIdentifier></FilterAppCategoryIds><TreatAppCategoryIdsAsInstalled>true</TreatAppCategoryIdsAsInstalled><AlsoPerformRegularSync>false</AlsoPerformRegularSync><ComputerSpec/><ExtendedUpdateInfoParameters><XmlUpdateFragmentTypes><XmlUpdateFragmentType>Extended</XmlUpdateFragmentType></XmlUpdateFragmentTypes><Locales><string>{lang}</string><string>zh</string></Locales></ExtendedUpdateInfoParameters><ClientPreferredLanguages><string>{lang}</string><string>zh</string></ClientPreferredLanguages><ProductsParameters><SyncCurrentVersionOnly>false</SyncCurrentVersionOnly><DeviceAttributes>{html.escape(ATTRS)}</DeviceAttributes><CallerAttributes>Interactive=1;IsSeeker=0;</CallerAttributes><Products/></ProductsParameters></parameters>'''
 resp=post(BASE,"SyncUpdates","Retail",body)
-open("sync.xml","w",encoding="utf-8").write(resp)
+open("sync.xml","w",encoding="utf-8").write(resp); resp=html.unescape(resp)
 print("sync len",len(resp))
 # map numeric ID -> identity
 ident={}
