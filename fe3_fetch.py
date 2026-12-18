@@ -54,9 +54,10 @@ print("chosen",isi,size,uid,rev)
 body2=f"<updateIDs><UpdateIdentity><UpdateID>{uid}</UpdateID><RevisionNumber>{rev}</RevisionNumber></UpdateIdentity></updateIDs><infoTypes><XmlUpdateFragmentType>FileUrl</XmlUpdateFragmentType><XmlUpdateFragmentType>FileDecryption</XmlUpdateFragmentType></infoTypes><deviceAttributes>{html.escape(ATTRS)}</deviceAttributes>"
 resp2=post(BASE+"/secured","GetExtendedUpdateInfo2","Retail",body2)
 open("ext.xml","w",encoding="utf-8").write(resp2)
-urls=re.findall(r'<Url>(https?://[^<]+)</Url>',resp2)
-print("urls",len(urls))
-url=[u for u in urls if "delivery.mp.microsoft.com" in u][0]
+resp2u=html.unescape(resp2)
+pairs=re.findall(r'<FileDigest>([^<]+)</FileDigest><Url>(https?://[^<]+)</Url>',resp2u)
+print("pairs",[(d,u[:60]) for d,u in pairs])
+url=[u for d,u in pairs if d==digest][0]
 print(url[:120])
 os.makedirs(outdir,exist_ok=True)
 out=os.path.join(outdir,isi+".AppxBundle")
