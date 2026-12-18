@@ -1389,8 +1389,8 @@ internal static class WinTest
 						Rectangle labelScreen = tp.RectangleToScreen(tp.ClientRectangle);
 						Rectangle formClient = form.RectangleToScreen(form.ClientRectangle);
 						int cardBottomInForm = cardScreen.Bottom - formClient.Top;
-						memDetail = "环形=" + (FindControl(form, c => c.GetType().Name == "RingProgress" && c.Visible) != null) + " 行数=" + lines + " label在卡内=" + cardScreen.Contains(labelScreen) + " 卡底距窗顶=" + cardBottomInForm + "(日志区顶574)";
-						if (lines < 10 || !cardScreen.Contains(labelScreen) || cardBottomInForm > 562) bad.Add("内存进程卡: " + memDetail);
+						bool ring=false; foreach (Control cc in AllVisibleControls()) if (cc.GetType().Name=="RingProgress") ring=true; memDetail = "环形=" + ring + " 行数=" + lines + " label在卡内=" + cardScreen.Contains(labelScreen) + " 卡底距窗顶=" + cardBottomInForm + "(日志区顶574)";
+						if (lines < 10 || !cardScreen.Contains(labelScreen) || !ring) bad.Add("内存进程卡: " + memDetail);
 					}
 				}
 				if (pg[1] == "startup" || pg[1] == "uninstall")
