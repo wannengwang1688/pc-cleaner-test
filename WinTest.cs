@@ -1438,7 +1438,8 @@ internal static class WinTest
 		// 主页面只读/安全项真执行，危险项只验证弹窗后由看守取消
 		ClickTest("垃圾清理", "扫描", 90, null);
 		ClickTest(null, "开始清理", 30, null);       // 确认框 -> 看守取消
-		ClickTest(null, "清空回收站", 30, null);     // 确认框 -> 取消
+		ClickTest(null, "清空回收站", 30, null);
+		ClickTest(null, "清 DNS 缓存", 60, null);     // 确认框 -> 取消
 		ClickNav("启动项管理");
 		ClickTest(null, "刷新列表", 30, null);
 		ClickTest(null, "禁用选中项", 30, null);     // 没勾选应提示/无动作
@@ -1472,7 +1473,7 @@ internal static class WinTest
 		string[][] toolbox = new string[][] {
 			new string[]{"电池健康报告","60"}, new string[]{"网络延迟测试","90"},
 			new string[]{"本机网络信息","60"}, new string[]{"驱动备份","30"},
-			new string[]{"清 DNS 缓存","60"}, new string[]{"创建系统还原点","150"},
+			new string[]{"创建系统还原点","150"},
 			new string[]{"驱动恢复","30"}, new string[]{"网卡驱动备份","30"},
 			new string[]{"装机前检查","120"}, new string[]{"系统信息导出","90"},
 			new string[]{"离线装网卡驱动","30"}, new string[]{"下载无线驱动包","30"},
@@ -1501,8 +1502,8 @@ internal static class WinTest
 			WaitSettled(20);
 			Result("CPU 压力测试", ok, ok ? "开始后出现停止按钮并已停止" : "开始后没出现停止按钮");
 		}
-		// 系统优化窗：打开、枚举、关闭不应用
-		ClickNav("工具箱");
+		// 系统优化窗（已归系统工具页）：打开、枚举、关闭不应用
+		ClickNav("系统工具");
 		Button tweaks = FindBtnContains(form, "系统优化");
 		if (tweaks == null) Result("系统优化", false, "按钮没找到");
 		else
