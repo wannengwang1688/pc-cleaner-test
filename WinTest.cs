@@ -1336,6 +1336,65 @@ internal static class WinTest
 			Thread.Sleep(1000);
 		}
 	}
+
+	// ===== V3.3.78 整屏布局审计：逐页真点导航+截图，查可见控件超出父容器/内容区被日志遮挡 =====
+	private static void LayoutAuditTest()
+	{
+		Step("V3.3.78 整屏布局审计");
+		string[][] pages = new string[][] {
+			new string[]{"垃圾清理","clean"}, new string[]{"启动项管理","startup"},
+			new string[]{"内存优化","memory"}, new string[]{"硬件信息","hardware"},
+			new string[]{"系统工具","tools"}, new string[]{"应用安装","apps"},
+			new string[]{"软件卸载","uninstall"}, new string[]{"工具箱","toolbox"},
+		};
+		foreach (string[] pg in pages)
+		{
+			ClickNav(pg[0]);
+			Thread.Sleep(700);
+			Shot("layout_" + pg[1]);
+			List<string> bad = new List<string>();
+			string memDetail = "";
+			InvokeOnUI(delegate {
+				// 内存页专项：进程列表3行完整在卡内、卡底不进日志区(内容区底562)
+				if (pg[1] == "memory")
+				{
+					Label tp = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 372) as Label;
+					if (tp == null) memDetail = "进程列表Label没找到";
+					else {
+						int lines = tp.Text.Split(new[]{"\r\n","\n"}, StringSplitOptions.RemoveEmptyEntries).Length;
+						Rectangle cardScreen = tp.Parent.RectangleToScreen(tp.Parent.ClientRectangle);
+						Rectangle labelScreen = tp.RectangleToScreen(tp.ClientRectangle);
+						Rectangle formClient = form.RectangleToScreen(form.ClientRectangle);
+						int cardBottomInForm = cardScreen.Bottom - formClient.Top;
+						memDetail = "环形=" + (FindControl(form, c => c.GetType().Name == "RingProgress" && c.Visible) != null) + " 行数=" + lines + " label在卡内=" + cardScreen.Contains(labelScreen) + " 卡底距窗顶=" + cardBottomInForm + "(日志区顶574)";
+						if (lines < 10 || !cardScreen.Contains(labelScreen) || cardBottomInForm > 562) bad.Add("内存进程卡: " + memDetail);
+					}
+				}
+				foreach (Control c in FindAll(form, x => x.Visible && x.Parent != null, new List<Control>()))
+				{
+					// 可滚动面板内部子控件允许超出可视区(靠滚动看)，面板本身仍查
+					bool inScroll = false;
+					for (Control a = c.Parent; a != null && a != form; a = a.Parent)
+					{
+						Panel sp = a as Panel;
+						if (sp != null && sp.AutoScroll) { inScroll = true; break; }
+					}
+					if (inScroll) continue;
+					Rectangle pr = c.Parent.ClientRectangle;
+					// 容忍1px边框
+					if (c.Left < -1 || c.Top < -1 || c.Right > pr.Width + 1 || c.Bottom > pr.Height + 1)
+					{
+						string t = c.Text == null ? "" : c.Text.Replace("\r"," ").Replace("\n"," ");
+						if (t.Length > 24) t = t.Substring(0,24);
+						bad.Add(c.GetType().Name + "[" + t + "] bounds=" + c.Bounds + " parent=" + c.Parent.GetType().Name + " " + pr.Width + "x" + pr.Height);
+					}
+				}
+			});
+			Result("V3378 布局-" + pg[0], bad.Count == 0,
+				bad.Count == 0 ? "无超出父容器控件" + (memDetail.Length>0 ? " | " + memDetail : "")
+				: string.Join(" ; ", bad.ToArray()));
+		}
+	}
 	private static void ClickAll()
 	{
 		Step("逐个点击测试开始");
@@ -1450,6 +1509,7 @@ internal static class WinTest
 		VcVentoyTest();
 		CancelTest();
 		V3376Test();
+		LayoutAuditTest();
 		Log("CLICKALL 汇总 PASS=" + passCount + " FAIL=" + failCount + " SKIP=" + skipCount);
 		if (failCount > 0) Log("CLICKALL 有失败项，见上面 RESULT FAIL");
 	}
