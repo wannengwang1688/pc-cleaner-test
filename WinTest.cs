@@ -212,7 +212,7 @@ internal static class WinTest
 			try {
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
-				if (title.IndexOf("电脑工具包") >= 0) return true;
+				if (title.StartsWith("电脑工具包 V")) return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
