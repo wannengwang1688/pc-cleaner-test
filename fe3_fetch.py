@@ -30,7 +30,7 @@ open("sync.xml","w",encoding="utf-8").write(resp); resp=html.unescape(resp)
 print("sync len",len(resp))
 # map numeric ID -> identity
 ident={}
-for m in re.finditer(r'<ID>(\d+)</ID>\s*<Xml>(.*?)</Xml>',resp,re.S):
+for m in re.finditer(r'<UpdateInfo><ID>(\d+)</ID>(.*?)</UpdateInfo>',resp,re.S):
     im=re.search(r'UpdateIdentity UpdateID="([^"]+)" RevisionNumber="(\d+)"',m.group(2))
     if im: ident[m.group(1)]=(im.group(1),im.group(2))
 print("identities",len(ident))
