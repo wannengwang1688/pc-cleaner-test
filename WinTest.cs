@@ -510,7 +510,7 @@ internal static class WinTest
 			});
 
 			Step("W8 遍历各页面不崩");
-			string[] pages = { "  垃圾清理", "  启动项管理", "  内存优化", "  硬件信息", "  系统工具", "  应用安装", "  软件卸载", "  工具箱" };
+			string[] pages = { "  垃圾清理", "  启动项管理", "  硬件信息", "  系统优化", "  应用安装", "  软件卸载", "  工具箱" };
 			foreach (string p in pages)
 			{
 				InvokeOnUI(delegate
@@ -1343,12 +1343,13 @@ internal static class WinTest
 		Step("V3.3.78 整屏布局审计");
 		string[][] pages = new string[][] {
 			new string[]{"垃圾清理","clean"}, new string[]{"启动项管理","startup"},
-			new string[]{"内存优化","memory"}, new string[]{"硬件信息","hardware"},
-			new string[]{"系统工具","tools"}, new string[]{"应用安装","apps"},
+			new string[]{"内存清理","memory"}, new string[]{"硬盘清理","disk"}, new string[]{"硬件信息","hardware"},
+			new string[]{"系统优化","tools"}, new string[]{"应用安装","apps"},
 			new string[]{"软件卸载","uninstall"}, new string[]{"工具箱","toolbox"},
 		};
 		foreach (string[] pg in pages)
 		{
+			if (pg[1] == "memory" || pg[1] == "disk") ClickNav("垃圾清理");
 			ClickNav(pg[0]);
 			Thread.Sleep(700);
 			Shot("layout_" + pg[1]);
@@ -1444,7 +1445,7 @@ internal static class WinTest
 		ClickTest(null, "刷新列表", 30, null);
 		ClickTest(null, "禁用选中项", 30, null);     // 没勾选应提示/无动作
 		ClickTest(null, "恢复选中项", 30, null);
-		ClickNav("内存优化");
+		ClickNav("垃圾清理"); ClickNav("内存清理");
 		ClickTest(null, "刷新状态", 30, null);
 		ClickTest(null, "立即释放内存", 60, null);
 		ClickNav("硬件信息");
@@ -1455,17 +1456,17 @@ internal static class WinTest
 		ClickTest(null, "扫描选中项的残留", 30, null);
 		ClickTest(null, "清理已勾选的残留", 30, null);
 
-		// 系统工具页按钮（只点安全的/有确认的；打开外部程序/网站的跳过）
-		ClickNav("系统工具");
+		// 系统优化页按钮（只点安全的/有确认的；打开外部程序/网站的跳过）
+		ClickNav("系统优化");
 		Skip("高性能/平衡电源计划", "会改系统电源设置，CI 只验按钮存在: " + (FindBtnContains(form, "高性能电源计划") != null));
 		Skip("关闭/打开休眠", "会改系统设置，只验存在: " + (FindBtnContains(form, "关闭休眠") != null));
 		Skip("任务管理器/桌面图标/系统激活", "打开外部程序或网站，只验存在: " + (FindBtnContains(form, "打开任务管理器") != null));
 		// V3.3.78 分类审计：Defender两卡已删(保留打开自动提示)，清理类三项移到垃圾清理页
 		bool defenderCardsGone = FindBtnContains(form, "加入 Defender 白名单") == null && FindBtnContains(form, "移除 Defender 白名单") == null;
-		ClickNav("垃圾清理");
+		ClickNav("垃圾清理"); ClickNav("硬盘清理");
 		bool cleanHas = FindBtnContains(form, "系统组件清理") != null && FindBtnContains(form, "打开磁盘清理") != null && FindBtnContains(form, "存储设置") != null;
 		Shot("layout_clean_tools_moved");
-		Result("V3378 分类-Defender卡删除/清理项归垃圾清理", defenderCardsGone && cleanHas, "Defender卡已删=" + defenderCardsGone + " 垃圾清理含三项=" + cleanHas);
+		Result("V3378 分类-Defender卡删除/清理项归垃圾清理", defenderCardsGone && cleanHas, "Defender卡已删=" + defenderCardsGone + " 硬盘清理含三项=" + cleanHas);
 
 		// 工具箱逐个点
 		ClickNav("工具箱");
@@ -1502,10 +1503,10 @@ internal static class WinTest
 			WaitSettled(20);
 			Result("CPU 压力测试", ok, ok ? "开始后出现停止按钮并已停止" : "开始后没出现停止按钮");
 		}
-		// 系统优化窗（已归系统工具页）：打开、枚举、关闭不应用
-		ClickNav("系统工具");
-		Button tweaks = FindBtnContains(form, "系统优化");
-		if (tweaks == null) Result("系统优化", false, "按钮没找到");
+		// 隐私与广告优化窗（在系统优化页）：打开、枚举、关闭不应用
+		ClickNav("系统优化");
+		Button tweaks = FindBtnContains(form, "隐私与广告优化");
+		if (tweaks == null) Result("隐私与广告优化", false, "按钮没找到");
 		else
 		{
 			ClickAsync(tweaks); Thread.Sleep(2500);
@@ -1514,7 +1515,7 @@ internal static class WinTest
 			Shot("07_tweaks");
 			if (tf != null) InvokeOnUI(delegate { tf.Close(); });
 			Thread.Sleep(1000);
-			Result("系统优化", tf != null, "窗口=" + (tf != null ? tf.Text : "没打开") + " 按钮数=" + btnCount);
+			Result("隐私与广告优化", tf != null, "窗口=" + (tf != null ? tf.Text : "没打开") + " 按钮数=" + btnCount);
 		}
 		// 一键装机向导：打开、验五步按钮、点第5步系统优化再关、关向导（不真装软件）
 		ClickNav("工具箱");
