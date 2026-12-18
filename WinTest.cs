@@ -55,7 +55,9 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || IsOwnWindow(h)) return true;
 				string t = WinText(h); string cls = WinClass(h);
 				// 是否保存弹窗（外部进程对话框）：点不保存/Don't Save
-				if (t.IndexOf("HEVC Video Extensions") >= 0)
+				if (cls == "CabinetWClass" || t.IndexOf("nic-drivers") >= 0)
+				{ Log("  看守：关外部资源管理器 " + t); PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); return true; }
+				if (t.IndexOf("HEVC") >= 0 || t.IndexOf("Install") >= 0)
 				{
 					foreach (var b in ChildButtons(h))
 						if (b.Value == "Cancel" || b.Value == "取消")
@@ -1371,6 +1373,7 @@ internal static class WinTest
 			if (pg[1] == "memory" || pg[1] == "disk" || pg[1] == "sysclean") ClickNav("垃圾清理");
 			ClickNav(pg[0]);
 			Thread.Sleep(700);
+			CloseExternalViewers(); Thread.Sleep(600); CloseExternalViewers();
 			Shot("layout_" + pg[1]);
 			List<string> bad = new List<string>();
 			string memDetail = "";
@@ -1378,7 +1381,7 @@ internal static class WinTest
 				// 内存页专项：进程列表3行完整在卡内、卡底不进日志区(内容区底562)
 				if (pg[1] == "memory")
 				{
-					Label tp = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 440) as Label;
+					Label tp = null; foreach (Control cc in AllVisibleControls()) if (cc is Label && cc.Visible && cc.Text != null && cc.Text.IndexOf(".  ") >= 0 && cc.Parent != null && cc.Parent.Height == 440) tp = (Label)cc; Label tpUnused = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 440) as Label;
 					if (tp == null) memDetail = "进程列表Label没找到";
 					else {
 						int lines = tp.Text.Split(new[]{"\r\n","\n"}, StringSplitOptions.RemoveEmptyEntries).Length;
