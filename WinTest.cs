@@ -55,6 +55,14 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || IsOwnWindow(h)) return true;
 				string t = WinText(h); string cls = WinClass(h);
 				// 是否保存弹窗（外部进程对话框）：点不保存/Don't Save
+				if (t.IndexOf("HEVC Video Extensions") >= 0)
+				{
+					foreach (var b in ChildButtons(h))
+						if (b.Value == "Cancel" || b.Value == "取消")
+						{ Log("  看守：HEVC安装器点「" + b.Value + "」"); SendMessage(b.Key, BM_CLICK, IntPtr.Zero, IntPtr.Zero); }
+					PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+					return true;
+				}
 				if (cls == "#32770")
 				{
 					foreach (var b in ChildButtons(h))
@@ -213,6 +221,7 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.StartsWith("电脑工具包 V")) return true;
+				if (title == "内存清理" || title == "启动项管理" || title == "软件卸载") return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
@@ -1185,7 +1194,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.77") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.78") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
@@ -1369,7 +1378,7 @@ internal static class WinTest
 				// 内存页专项：进程列表3行完整在卡内、卡底不进日志区(内容区底562)
 				if (pg[1] == "memory")
 				{
-					Label tp = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 480) as Label;
+					Label tp = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 440) as Label;
 					if (tp == null) memDetail = "进程列表Label没找到";
 					else {
 						int lines = tp.Text.Split(new[]{"\r\n","\n"}, StringSplitOptions.RemoveEmptyEntries).Length;
