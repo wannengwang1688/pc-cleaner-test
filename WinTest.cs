@@ -1343,13 +1343,13 @@ internal static class WinTest
 		Step("V3.3.78 整屏布局审计");
 		string[][] pages = new string[][] {
 			new string[]{"垃圾清理","clean"}, new string[]{"启动项管理","startup"},
-			new string[]{"内存清理","memory"}, new string[]{"硬盘清理","disk"}, new string[]{"硬件信息","hardware"},
+			new string[]{"内存清理","memory"}, new string[]{"硬盘清理","disk"}, new string[]{"系统清理","sysclean"}, new string[]{"硬件信息","hardware"},
 			new string[]{"系统优化","tools"}, new string[]{"应用安装","apps"},
 			new string[]{"软件卸载","uninstall"}, new string[]{"工具箱","toolbox"},
 		};
 		foreach (string[] pg in pages)
 		{
-			if (pg[1] == "memory" || pg[1] == "disk") ClickNav("垃圾清理");
+			if (pg[1] == "memory" || pg[1] == "disk" || pg[1] == "sysclean") ClickNav("垃圾清理");
 			ClickNav(pg[0]);
 			Thread.Sleep(700);
 			Shot("layout_" + pg[1]);
@@ -1464,7 +1464,9 @@ internal static class WinTest
 		// V3.3.78 分类审计：Defender两卡已删(保留打开自动提示)，清理类三项移到垃圾清理页
 		bool defenderCardsGone = FindBtnContains(form, "加入 Defender 白名单") == null && FindBtnContains(form, "移除 Defender 白名单") == null;
 		ClickNav("垃圾清理"); ClickNav("硬盘清理");
-		bool cleanHas = FindBtnContains(form, "系统组件清理") != null && FindBtnContains(form, "打开磁盘清理") != null && FindBtnContains(form, "存储设置") != null;
+		bool cleanHas = FindBtnContains(form, "打开磁盘清理") != null && FindBtnContains(form, "存储设置") != null;
+		ClickNav("系统清理");
+		cleanHas = cleanHas && FindBtnContains(form, "系统组件清理") != null && FindBtnContains(form, "清理更新缓存") != null;
 		Shot("layout_clean_tools_moved");
 		Result("V3378 分类-Defender卡删除/清理项归垃圾清理", defenderCardsGone && cleanHas, "Defender卡已删=" + defenderCardsGone + " 硬盘清理含三项=" + cleanHas);
 
