@@ -583,7 +583,10 @@ internal static class WinTest
 	private static Button FindBtnContains(Control parent, string part)
 	{
 		Button found = null;
-		InvokeOnUI(delegate { found = FindControl(parent, c => c is Button && ((Button)c).Text != null && ((Button)c).Text.IndexOf(part) >= 0) as Button; });
+		InvokeOnUI(delegate {
+			found = FindControl(parent, c => c is Button && ((Button)c).Text != null && ((Button)c).Text.IndexOf(part) >= 0) as Button;
+			if (found == null) foreach (Form of in Application.OpenForms) { found = FindControl(of, c => c is Button && ((Button)c).Text != null && ((Button)c).Text.IndexOf(part) >= 0) as Button; if (found != null) break; }
+		});
 		return found;
 	}
 	private static string AllText()
@@ -609,8 +612,8 @@ internal static class WinTest
 			if (title != "" && title.IndexOf("电脑工具包") < 0) seen.Add(title);
 			int openForms = 0;
 			try { InvokeOnUI(delegate { openForms = Application.OpenForms.Count; }); } catch { }
-			bool mainFg = title == "" || title.IndexOf("电脑工具包") >= 0;
-			if (mainFg && openForms <= 1) { quiet++; if (quiet >= 2) break; }
+			bool mainFg = title == "" || title.IndexOf("电脑工具包") >= 0 || title == "内存清理" || title == "启动项管理" || title == "软件卸载";
+			if (mainFg && openForms <= 2) { quiet++; if (quiet >= 2) break; }
 			else quiet = 0;
 		}
 		bool timedOut = (DateTime.Now - start).TotalSeconds >= timeoutSec;
@@ -1337,6 +1340,13 @@ internal static class WinTest
 		}
 	}
 
+
+	private static List<Control> AllVisibleControls()
+	{
+		List<Control> all = new List<Control>();
+		foreach (Form of in Application.OpenForms) FindAll(of, x => x.Visible && x.Parent != null, all);
+		return all;
+	}
 	// ===== V3.3.78 整屏布局审计：逐页真点导航+截图，查可见控件超出父容器/内容区被日志遮挡 =====
 	private static void LayoutAuditTest()
 	{
@@ -1359,7 +1369,7 @@ internal static class WinTest
 				// 内存页专项：进程列表3行完整在卡内、卡底不进日志区(内容区底562)
 				if (pg[1] == "memory")
 				{
-					Label tp = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 372) as Label;
+					Label tp = FindControl(form, c => c is Label && c.Visible && c.Text != null && c.Text.IndexOf(".  ") >= 0 && c.Parent != null && c.Parent.Height == 480) as Label;
 					if (tp == null) memDetail = "进程列表Label没找到";
 					else {
 						int lines = tp.Text.Split(new[]{"\r\n","\n"}, StringSplitOptions.RemoveEmptyEntries).Length;
@@ -1374,7 +1384,7 @@ internal static class WinTest
 				if (pg[1] == "startup" || pg[1] == "uninstall")
 				{
 					List<ListView> lvs = new List<ListView>();
-					foreach (Control c in FindAll(form, x => x is ListView && x.Visible, new List<Control>())) lvs.Add((ListView)c);
+					foreach (Control c in AllVisibleControls()) if (c is ListView) lvs.Add((ListView)c);
 					lvs.Sort(delegate(ListView a, ListView b) { return a.Left.CompareTo(b.Left); });
 					if (lvs.Count < 2) bad.Add("左右列表数=" + lvs.Count);
 					else {
@@ -1392,7 +1402,7 @@ internal static class WinTest
 						}
 					}
 				}
-				foreach (Control c in FindAll(form, x => x.Visible && x.Parent != null, new List<Control>()))
+				foreach (Control c in AllVisibleControls())
 				{
 					// 可滚动面板内部子控件允许超出可视区(靠滚动看)，面板本身仍查
 					bool inScroll = false;
