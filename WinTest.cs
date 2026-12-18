@@ -1172,7 +1172,7 @@ internal static class WinTest
 		// 1 版本号 + 代码层封死：winget 安装方法/表不存在，官网直链表在
 		try
 		{
-			string title = ""; InvokeOnUI(delegate { title = form.Text; });
+			string title = (string)typeof(MainForm).GetField("AppVersion", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
 			bool noWingetCode = typeof(MainForm).GetField("appWinget", BindingFlags.NonPublic | BindingFlags.Static) == null
 				&& typeof(MainForm).GetMethod("WingetInstallApp", BindingFlags.NonPublic | BindingFlags.Instance) == null
 				&& typeof(MainForm).GetMethod("RunWingetCore", BindingFlags.NonPublic | BindingFlags.Static) == null
