@@ -1458,8 +1458,13 @@ internal static class WinTest
 		ClickNav("系统工具");
 		Skip("高性能/平衡电源计划", "会改系统电源设置，CI 只验按钮存在: " + (FindBtnContains(form, "高性能电源计划") != null));
 		Skip("关闭/打开休眠", "会改系统设置，只验存在: " + (FindBtnContains(form, "关闭休眠") != null));
-		Skip("系统组件清理/打开磁盘清理/任务管理器/存储设置/桌面图标/系统激活", "打开外部程序或网站，只验存在: " + (FindBtnContains(form, "系统组件清理") != null) + "/" + (FindBtnContains(form, "打开任务管理器") != null));
-		Skip("加入/移除 Defender 白名单", "会改 Defender 排除项，只验存在: " + (FindBtnContains(form, "加入 Defender 白名单") != null));
+		Skip("任务管理器/桌面图标/系统激活", "打开外部程序或网站，只验存在: " + (FindBtnContains(form, "打开任务管理器") != null));
+		// V3.3.78 分类审计：Defender两卡已删(保留打开自动提示)，清理类三项移到垃圾清理页
+		bool defenderCardsGone = FindBtnContains(form, "加入 Defender 白名单") == null && FindBtnContains(form, "移除 Defender 白名单") == null;
+		ClickNav("垃圾清理");
+		bool cleanHas = FindBtnContains(form, "系统组件清理") != null && FindBtnContains(form, "打开磁盘清理") != null && FindBtnContains(form, "存储设置") != null;
+		Shot("layout_clean_tools_moved");
+		Result("V3378 分类-Defender卡删除/清理项归垃圾清理", defenderCardsGone && cleanHas, "Defender卡已删=" + defenderCardsGone + " 垃圾清理含三项=" + cleanHas);
 
 		// 工具箱逐个点
 		ClickNav("工具箱");
