@@ -56,7 +56,7 @@ jobs:
           $ref = "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
           Write-Host "ref: $ref"
           $files = Get-ChildItem src\WangCleaner\*.cs, src\Properties\AssemblyInfo.cs, WinTest.cs | ForEach-Object { $_.FullName }
-          $res1 = "src\Microsoft.HEVCVideoExtension_2.0.60961.0_neutral___8wekyb3d8bbwe.AppxBundle"
+          $res1 = "src\Microsoft.HEVCVideoExtension_x64.appx"
           $res2 = "src\LinkSwift-v1.1.3.user.js"
           $res3 = "src\VideoDownloader.zip"
           $resArgs = @()
@@ -80,7 +80,7 @@ jobs:
           $csc = Join-Path $sdk.FullName "Roslyn\bincore\csc.dll"
           $ref = "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
           $files = Get-ChildItem src\WangCleaner\*.cs, src\Properties\AssemblyInfo.cs | ForEach-Object { $_.FullName }
-          $res1 = "src\Microsoft.HEVCVideoExtension_2.0.60961.0_neutral___8wekyb3d8bbwe.AppxBundle"
+          $res1 = "src\Microsoft.HEVCVideoExtension_x64.appx"
           $res2 = "src\LinkSwift-v1.1.3.user.js"
           $res3 = "src\VideoDownloader.zip"
           $resArgs = @()
