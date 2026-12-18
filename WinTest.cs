@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -223,7 +223,7 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.StartsWith("电脑工具包 V")) return true;
-				if (title == "内存清理" || title == "启动项管理" || title == "软件卸载") return true;
+				if (title == "垃圾清理" || title == "内存清理" || title == "硬盘清理" || title == "系统清理" || title == "启动项管理" || title == "硬件信息" || title == "系统优化" || title == "应用安装" || title == "软件卸载" || title == "工具箱") return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
 				string cls = WinClass(h);
@@ -368,16 +368,16 @@ internal static class WinTest
 			Step("W2 检查卡片按钮");
 			InvokeOnUI(delegate
 			{
-				List<Control> installBtns = FindAll(form, c => c is Button && ((Button)c).Text == "一键安装", new List<Control>());
-				List<Control> siteBtns = FindAll(form, c => c is Button && ((Button)c).Text == "官网", new List<Control>());
-				List<Control> tutBtns = FindAll(form, c => c is Button && ((Button)c).Text == "教程", new List<Control>());
+				List<Control> installBtns = FindAll(FindOpenForm("应用安装") ?? form, c => c is Button && ((Button)c).Text == "一键安装", new List<Control>());
+				List<Control> siteBtns = FindAll(FindOpenForm("应用安装") ?? form, c => c is Button && ((Button)c).Text == "官网", new List<Control>());
+				List<Control> tutBtns = FindAll(FindOpenForm("应用安装") ?? form, c => c is Button && ((Button)c).Text == "教程", new List<Control>());
 				Log("  一键安装按钮数: " + installBtns.Count + "，官网按钮数: " + siteBtns.Count + "，教程按钮数: " + tutBtns.Count);
 			});
 
 			Step("W3 点一键安装（微信），等路径对话框");
 			InvokeOnUI(delegate
 			{
-				Button b = FindButton(form, "一键安装");
+				Button b = FindBtnContains(form, "一键安装");
 				Log("  一键安装按钮: " + (b != null ? "找到" : "没找到"));
 				if (b != null) b.PerformClick();
 			});
@@ -409,7 +409,7 @@ internal static class WinTest
 			Thread.Sleep(1000);
 			InvokeOnUI(delegate
 			{
-				Button b = FindButton(form, "读取硬件信息");
+				Button b = FindBtnContains(form, "读取硬件信息");
 				Log("  读取硬件信息按钮: " + (b != null ? "找到" : "没找到"));
 				if (b != null) b.PerformClick();
 			});
@@ -486,7 +486,7 @@ internal static class WinTest
 			InvokeOnUI(delegate
 			{
 				// 硬件弹窗已关，重新打开：点读取硬件信息
-				Button b = FindButton(form, "读取硬件信息");
+				Button b = FindBtnContains(form, "读取硬件信息");
 				if (b != null) b.PerformClick();
 			});
 			Thread.Sleep(3000);
@@ -570,9 +570,10 @@ internal static class WinTest
 	}
 	private static Form FindOpenForm(string titlePart)
 	{
+		Form found = null;
 		foreach (Form f in Application.OpenForms)
-			if (f.Text != null && f.Text.IndexOf(titlePart, StringComparison.OrdinalIgnoreCase) >= 0) return f;
-		return null;
+			if (f.Text != null && f.Text.IndexOf(titlePart, StringComparison.OrdinalIgnoreCase) >= 0) found = f;
+		return found;
 	}
 
 	// ===== 逐个点击测试（V3.3.69 起，Ye 要求挨个点一遍）=====
@@ -604,7 +605,7 @@ internal static class WinTest
 	{
 		string t = "";
 		try { InvokeOnUI(delegate {
-			foreach (Control c in FindAll(form, x => x is TextBoxBase, new List<Control>())) t += ((TextBoxBase)c).Text + "\n";
+			foreach (Form of in Application.OpenForms) foreach (Control c in FindAll(of, x => x is TextBoxBase, new List<Control>())) t += ((TextBoxBase)c).Text + "\n";
 		}); } catch { }
 		return t;
 	}
@@ -623,8 +624,8 @@ internal static class WinTest
 			if (title != "" && title.IndexOf("电脑工具包") < 0) seen.Add(title);
 			int openForms = 0;
 			try { InvokeOnUI(delegate { openForms = Application.OpenForms.Count; }); } catch { }
-			bool mainFg = title == "" || title.IndexOf("电脑工具包") >= 0 || title == "内存清理" || title == "启动项管理" || title == "软件卸载";
-			if (mainFg && openForms <= 2) { quiet++; if (quiet >= 2) break; }
+			bool mainFg = title == "" || title.IndexOf("电脑工具包") >= 0 || title == "垃圾清理" || title == "内存清理" || title == "硬盘清理" || title == "系统清理" || title == "启动项管理" || title == "硬件信息" || title == "系统优化" || title == "应用安装" || title == "软件卸载" || title == "工具箱";
+			if (mainFg && openForms <= 3) { quiet++; if (quiet >= 2) break; }
 			else quiet = 0;
 		}
 		bool timedOut = (DateTime.Now - start).TotalSeconds >= timeoutSec;
@@ -635,6 +636,13 @@ internal static class WinTest
 		Button nav = FindBtnContains(form, page);
 		if (nav != null) { ClickAsync(nav); Thread.Sleep(1200); }
 	}
+	private static void ClickHome()
+	{
+		Button nav = null;
+		InvokeOnUI(delegate { nav = FindButton(form, "  垃圾清理"); });
+		if (nav != null) { ClickAsync(nav); Thread.Sleep(1000); }
+	}
+	private static void ClickBig(string desc) { ClickHome(); ClickNav(desc); }
 	// 点一个按钮并判定：找到+点击后在超时内回到主窗 = PASS；expectText 非空时还要求日志/结果框出现该文本
 	private static void ClickTest(string page, string btnPart, int timeoutSec, string expectText)
 	{
@@ -1196,7 +1204,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.78") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.79") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
@@ -1361,17 +1369,35 @@ internal static class WinTest
 	// ===== V3.3.78 整屏布局审计：逐页真点导航+截图，查可见控件超出父容器/内容区被日志遮挡 =====
 	private static void LayoutAuditTest()
 	{
-		Step("V3.3.78 整屏布局审计");
+		Step("V3.3.79 整屏布局审计");
 		string[][] pages = new string[][] {
 			new string[]{"垃圾清理","clean"}, new string[]{"启动项管理","startup"},
 			new string[]{"内存清理","memory"}, new string[]{"硬盘清理","disk"}, new string[]{"系统清理","sysclean"}, new string[]{"硬件信息","hardware"},
 			new string[]{"系统优化","tools"}, new string[]{"应用安装","apps"},
 			new string[]{"软件卸载","uninstall"}, new string[]{"工具箱","toolbox"},
 		};
+		// 首页专项：只有四个大按钮+放大日志+联系方式可见
+		ClickHome(); Shot("layout_home");
+		bool homeOk = false; string homeDetail = "";
+		InvokeOnUI(delegate {
+			int big = 0; foreach (Control c in FindAll(form, x => x is Button && x.Visible, new List<Control>())) { string t = ((Button)c).Text; if (t.IndexOf("缓存和临时文件")>=0||t.IndexOf("释放内存占用")>=0||t.IndexOf("磁盘空间清理")>=0||t.IndexOf("组件和更新缓存")>=0) { big++; if (c.Width < 300 || c.Height < 70) homeDetail += "按钮太小"+c.Bounds+" "; } }
+			int logH = 0; foreach (Control c in FindAll(form, x => x is RichTextBox, new List<Control>())) logH = Math.Max(logH, c.Height);
+			bool contact = FindControl(form, x => x is Label && x.Visible && x.Text != null && x.Text.IndexOf("996832866") >= 0) != null;
+			bool scanVisible = false; foreach (Control c in FindAll(form, x => x is Button && x.Visible, new List<Control>())) if (((Button)c).Text == "扫描") scanVisible = true;
+			homeDetail += "大按钮=" + big + " 日志高=" + logH + " 联系方式=" + contact + " 红框扫描按钮可见=" + scanVisible;
+			homeOk = big == 4 && logH >= 180 && contact && !scanVisible;
+		});
+		Result("V3379 清理首页四按钮+大日志+联系方式", homeOk, homeDetail);
 		foreach (string[] pg in pages)
 		{
-			if (pg[1] == "memory" || pg[1] == "disk" || pg[1] == "sysclean") ClickNav("垃圾清理");
-			ClickNav(pg[0]);
+			if (pg[1] == "clean") ClickBig("缓存和临时文件");
+			else if (pg[1] == "memory") ClickBig("释放内存占用");
+			else if (pg[1] == "disk") ClickBig("磁盘空间清理");
+			else if (pg[1] == "sysclean") ClickBig("组件和更新缓存");
+			else ClickNav(pg[0]);
+			Form host = null; InvokeOnUI(delegate { host = FindOpenForm(pg[0]); });
+			if (host == null) Result("V3379 弹窗-" + pg[0], false, "没弹大框");
+			else Result("V3379 弹窗-" + pg[0], host.Width >= 900 && host.Height >= 560, "大框=" + host.Width + "x" + host.Height);
 			Thread.Sleep(700);
 			CloseExternalViewers(); Thread.Sleep(600); CloseExternalViewers();
 			Shot("layout_" + pg[1]);
@@ -1434,7 +1460,7 @@ internal static class WinTest
 					}
 				}
 			});
-			Result("V3378 布局-" + pg[0], bad.Count == 0,
+			Result("V3379 布局-" + pg[0], bad.Count == 0,
 				bad.Count == 0 ? "无超出父容器控件" + (memDetail.Length>0 ? " | " + memDetail : "")
 				: string.Join(" ; ", bad.ToArray()));
 		}
@@ -1459,7 +1485,7 @@ internal static class WinTest
 			return;
 		}
 		// 主页面只读/安全项真执行，危险项只验证弹窗后由看守取消
-		ClickTest("垃圾清理", "扫描", 90, null);
+		ClickBig("缓存和临时文件"); ClickTest(null, "扫描", 90, null);
 		ClickTest(null, "开始清理", 30, null);       // 确认框 -> 看守取消
 		ClickTest(null, "清空回收站", 30, null);
 		ClickTest(null, "清 DNS 缓存", 60, null);     // 确认框 -> 取消
@@ -1467,7 +1493,7 @@ internal static class WinTest
 		ClickTest(null, "刷新列表", 30, null);
 		ClickTest(null, "禁用选中项", 30, null);     // 没勾选应提示/无动作
 		ClickTest(null, "恢复选中项", 30, null);
-		ClickNav("垃圾清理"); ClickNav("内存清理");
+		ClickBig("释放内存占用");
 		ClickTest(null, "刷新状态", 30, null);
 		ClickTest(null, "立即释放内存", 60, null);
 		ClickNav("硬件信息");
@@ -1485,12 +1511,12 @@ internal static class WinTest
 		Skip("任务管理器/桌面图标/系统激活", "打开外部程序或网站，只验存在: " + (FindBtnContains(form, "打开任务管理器") != null));
 		// V3.3.78 分类审计：Defender两卡已删(保留打开自动提示)，清理类三项移到垃圾清理页
 		bool defenderCardsGone = FindBtnContains(form, "加入 Defender 白名单") == null && FindBtnContains(form, "移除 Defender 白名单") == null;
-		ClickNav("垃圾清理"); ClickNav("硬盘清理");
+		ClickBig("磁盘空间清理");
 		bool cleanHas = FindBtnContains(form, "打开磁盘清理") != null && FindBtnContains(form, "存储设置") != null;
-		ClickNav("系统清理");
+		ClickBig("组件和更新缓存");
 		cleanHas = cleanHas && FindBtnContains(form, "系统组件清理") != null && FindBtnContains(form, "清理更新缓存") != null;
 		Shot("layout_clean_tools_moved");
-		Result("V3378 分类-Defender卡删除/清理项归垃圾清理", defenderCardsGone && cleanHas, "Defender卡已删=" + defenderCardsGone + " 硬盘清理含三项=" + cleanHas);
+		Result("V3379 分类-Defender卡删除/清理项归垃圾清理", defenderCardsGone && cleanHas, "Defender卡已删=" + defenderCardsGone + " 硬盘清理含三项=" + cleanHas);
 
 		// 工具箱逐个点
 		ClickNav("工具箱");
@@ -1535,7 +1561,7 @@ internal static class WinTest
 		{
 			ClickAsync(tweaks); Thread.Sleep(2500);
 			Form tf = null; int btnCount = 0;
-			InvokeOnUI(delegate { foreach (Form f in Application.OpenForms) if (f != form) { tf = f; btnCount = FindAll(f, c => c is Button, new List<Control>()).Count; } });
+			InvokeOnUI(delegate { foreach (Form f in Application.OpenForms) if (f != form && f.Text.IndexOf("隐私") >= 0) { tf = f; btnCount = FindAll(f, c => c is Button, new List<Control>()).Count; } });
 			Shot("07_tweaks");
 			if (tf != null) InvokeOnUI(delegate { tf.Close(); });
 			Thread.Sleep(1000);
