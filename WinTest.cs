@@ -1204,10 +1204,39 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.79") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.80") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
+		// V3.3.80 专项：成品包内 exe 英文名判定（中文名 zip 无 UTF-8 标志时 Windows 自带解压报无效）
+		try
+		{
+			var m = typeof(MainForm).GetMethod("IsMainExeEntryName", BindingFlags.NonPublic | BindingFlags.Static);
+			bool okNew = (bool)m.Invoke(null, new object[]{"pc-toolkit-V3.3.80.exe"});
+			bool okOld = (bool)m.Invoke(null, new object[]{"电脑工具包-V3.3.79.exe"});
+			bool bad1 = (bool)m.Invoke(null, new object[]{"Updater.exe"});
+			bool bad2 = (bool)m.Invoke(null, new object[]{"pc-toolkit-V3.3.80.zip"});
+			bool bad3 = (bool)m.Invoke(null, new object[]{""});
+			Result("V3380 更新包exe英文名判定", okNew && okOld && !bad1 && !bad2 && !bad3,
+				"英文名认=" + okNew + " 旧中文名认=" + okOld + " 误认Updater=" + bad1 + " 误认zip=" + bad2 + " 误认空=" + bad3);
+		}
+		catch (Exception ex) { Result("V3380 更新包exe英文名判定", false, ex.Message); }
+		try
+		{
+			var asm = typeof(MainForm).Assembly;
+			string[] res = asm.GetManifestResourceNames();
+			bool hasHeif64 = Array.IndexOf(res, "HEIFImageExtension.x64.appx") >= 0;
+			bool hasHeif86 = Array.IndexOf(res, "HEIFImageExtension.x86.appx") >= 0;
+			bool hasHevc = Array.IndexOf(res, "HEVCVideoExtension.appxbundle") >= 0;
+			long heifSize = 0;
+			using (var st = asm.GetManifestResourceStream("HEIFImageExtension.x64.appx")) { if (st != null) heifSize = st.Length; }
+			var hm = typeof(MainForm).GetMethod("HeifReallyInstalled", BindingFlags.NonPublic | BindingFlags.Static);
+			object[] hargs = new object[]{ null };
+			bool heifState = (bool)hm.Invoke(null, hargs);
+			Result("V3380 HEIF/HEVC内嵌包", hasHeif64 && hasHeif86 && hasHevc && heifSize > 1000000,
+				"HEIFx64=" + hasHeif64 + "(" + heifSize + "字节) HEIFx86=" + hasHeif86 + " HEVC=" + hasHevc + " 本机HEIF已装=" + heifState + " 版本=" + hargs[0]);
+		}
+		catch (Exception ex) { Result("V3380 HEIF/HEVC内嵌包", false, ex.Message); }
 		// 2 五分支+AI子分支逐个打开：原 winget 项按钮必须是 安装(官网直链)/打开官网/已安装，且整屏无 winget 字样按钮
 		string[] downloadNames = new string[]{"Steam","微软常用运行库","EPIC 游戏商城","OBS Studio","FFmpeg","PotPlayer","Python","uv","Node.js","pnpm","yarn","bun","deno","Ollama","VS Code",".NET SDK","Java JDK","Go","Rust","Docker","LM Studio"};
 		string[] openSiteNames = new string[]{"剪映","达芬奇","PowerShell 7","Git","CMake","Audacity"};
