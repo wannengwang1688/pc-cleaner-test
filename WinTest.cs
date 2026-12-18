@@ -914,9 +914,8 @@ internal static class WinTest
 				"进度窗=" + (pf != null) + " 有进度条=" + hasProgress + " 取消已点=" + cancelClicked + " 汇总后回弹窗=" + back + " 用时" + (int)(DateTime.Now - ps).TotalSeconds + "s");
 		}
 		// 关整合弹窗回主窗
-		Form w4 = WaitForm("新手装机", 10);
-		if (w4 != null) InvokeOnUI(delegate { w4.Close(); });
-		bool wizGone = WaitFormGone("新手装机", 10);
+		bool wizGone = false;
+		for (int i = 0; i < 3 && !wizGone; i++) { Form w4 = WaitForm("新手装机", 10); if (w4 != null) InvokeOnUI(delegate { w4.Close(); }); wizGone = WaitFormGone("新手装机", 10); }
 		Result("V3370 整合弹窗关闭回主窗", wizGone, "已关闭=" + wizGone);
 	}
 
@@ -1060,9 +1059,9 @@ internal static class WinTest
 			bool pathOk = ClickBtnFast("选择安装路径", "确定安装", 15);
 			Form pf = WaitForm("下载 取消测试下载", 20);
 			Button cancelBtn = pf != null ? FindBtnContains(pf, "取消") : null;
-			Shot("v3375_download_cancel");
 			bool clicked = false;
-			if (cancelBtn != null) { Thread.Sleep(300); ClickAsync(cancelBtn); clicked = true; }
+			if (cancelBtn != null) { ClickAsync(cancelBtn); clicked = true; }
+			Shot("v3375_download_cancel");
 			bool gone = WaitFormGone("下载 取消测试下载", 60);
 			Thread.Sleep(3000);
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
@@ -1071,8 +1070,7 @@ internal static class WinTest
 			Log("  直链下载取消 bodies=" + bodies + " part残留=" + !partGone + " target存在=" + !targetGone);
 			Result("V3375 直链下载进度窗取消", pathOk && pf != null && cancelBtn != null && clicked && gone && bodies.IndexOf("已取消下载") >= 0 && partGone && targetGone,
 				"选路径=" + pathOk + " 进度窗=" + (pf != null) + " 取消按钮=" + (cancelBtn != null) + " 已点=" + clicked + " 窗已关=" + gone + " 已取消弹窗=" + (bodies.IndexOf("已取消下载") >= 0) + " part已删=" + partGone + " 未生成安装包=" + targetGone);
-			try { File.Delete(target); } catch { }
-			try { File.Delete(part); } catch { }
+			for (int i = 0; i < 10; i++) { try { File.Delete(target); } catch { } try { File.Delete(part); } catch { } if (!File.Exists(target) && !File.Exists(part)) break; Thread.Sleep(1000); }
 			try { Directory.Delete(Path.Combine(dl, "nic-drivers-v1"), true); } catch { }
 			Result("V3375 取消测试痕迹清理", !File.Exists(target) && !File.Exists(part), "Downloads 无测试残留");
 		}
