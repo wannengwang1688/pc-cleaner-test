@@ -1370,6 +1370,27 @@ internal static class WinTest
 						if (lines < 10 || !cardScreen.Contains(labelScreen) || cardBottomInForm > 562) bad.Add("内存进程卡: " + memDetail);
 					}
 				}
+				if (pg[1] == "startup" || pg[1] == "uninstall")
+				{
+					List<ListView> lvs = new List<ListView>();
+					foreach (Control c in FindAll(form, x => x is ListView && x.Visible, new List<Control>())) lvs.Add((ListView)c);
+					lvs.Sort(delegate(ListView a, ListView b) { return a.Left.CompareTo(b.Left); });
+					if (lvs.Count < 2) bad.Add("左右列表数=" + lvs.Count);
+					else {
+						if (lvs[0].Right > lvs[1].Left) bad.Add("左右列表重叠 " + lvs[0].Bounds + " / " + lvs[1].Bounds);
+						if (lvs[0].Height < 280 || lvs[1].Height < 280) bad.Add("列表高度不够 " + lvs[0].Height + "/" + lvs[1].Height);
+						foreach (ListView lv in lvs)
+						{
+							foreach (ColumnHeader ch in lv.Columns)
+								if (ch.Text == "用途说明" || (pg[1] == "uninstall" && lv == lvs[0] && ch.Text == "类型"))
+									bad.Add("不应存在的列: " + ch.Text);
+							int withIcon = 0;
+							foreach (ListViewItem it in lv.Items) if (it.ImageIndex >= 0) withIcon++;
+							memDetail += " [" + lv.Left + "列" + lv.Columns.Count + "项" + lv.Items.Count + "图标" + withIcon + "]";
+							if (lv.Items.Count > 0 && withIcon == 0) bad.Add("列表无图标 x=" + lv.Left);
+						}
+					}
+				}
 				foreach (Control c in FindAll(form, x => x.Visible && x.Parent != null, new List<Control>()))
 				{
 					// 可滚动面板内部子控件允许超出可视区(靠滚动看)，面板本身仍查
