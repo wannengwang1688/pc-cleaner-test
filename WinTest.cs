@@ -118,8 +118,10 @@ internal static class WinTest
 	private static IntPtr mainHwnd = IntPtr.Zero;
 
 	[STAThread]
-	private static void Main()
+	private static void Main(string[] args)
 	{
+		if (args != null && args.Length >= 4 && args[0] == "--convert-one")
+			Environment.Exit(MainForm.ConvertOneChild(args[1], args[2], args[3]));
 		Directory.CreateDirectory(outDir);
 		// 试点诊断：托管 runner 的桌面会话可能不完整，先记下来，截图黑屏或按键无效时看这里
 		try
@@ -1002,6 +1004,78 @@ internal static class WinTest
 			Result("V3373 测试痕迹清理", !Directory.Exists(dir), "临时目录已删=" + !Directory.Exists(dir));
 		}
 	}
+
+	private static void V3382CrashIsolationTest()
+	{
+		Step("V3.3.82 闪退隔离专项");
+		string dir = Path.Combine(Path.GetTempPath(), "wctest82_" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(dir);
+		try
+		{
+			// 1 子进程直测：损坏 HEIC 必须子进程报错退出，主进程活着
+			string badHeic = Path.Combine(dir, "BAD.HEIC");
+			File.WriteAllBytes(badHeic, new byte[]{1,2,3,4,5,6,7,8,9,10});
+			string errFile = Path.Combine(dir, "err.txt");
+			string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+			using (System.Diagnostics.Process proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--convert-one \"" + badHeic + "\" \"" + Path.Combine(dir, "BAD.jpg") + "\" \"" + errFile + "\"") { UseShellExecute = false, CreateNoWindow = true }))
+			{
+				bool exited = proc.WaitForExit(60000);
+				string err = File.Exists(errFile) ? File.ReadAllText(errFile) : "";
+				Result("V3382 损坏HEIC子进程隔离", exited && proc.ExitCode != 0 && err.Length > 0 && !form.IsDisposed,
+					"子进程退出=" + exited + " 退出码=" + (exited ? proc.ExitCode.ToString() : "?") + " 错误信息=[" + err + "] 主窗活着=" + !form.IsDisposed);
+			}
+			// 2 批量：损坏MOV+好MOV+损坏MOV，好文件必须转成，主程序不闪退，汇总成功1失败2
+			string bad1 = Path.Combine(dir, "A_BAD.MOV"); File.WriteAllBytes(bad1, new byte[]{9,9,9,9,9,9});
+			string good = Path.Combine(dir, "B_GOOD.MOV"); File.WriteAllBytes(good, Convert.FromBase64String(MOV_B64));
+			string bad2 = Path.Combine(dir, "C_BAD.MOV"); File.WriteAllBytes(bad2, new byte[]{8,8,8,8});
+			lock (seenDialogBodies) seenDialogBodies.Clear();
+			System.Reflection.MethodInfo mi = typeof(MainForm).GetMethod("RunMediaConvert", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+			List<string> batch = new List<string> { bad1, good, bad2 };
+			InvokeOnUI(delegate { mi.Invoke(form, new object[] { batch }); });
+			Thread.Sleep(1500);
+			string mp4 = Path.Combine(dir, "转换后", "B_GOOD.mp4");
+			bool mp4Ok = File.Exists(mp4) && new FileInfo(mp4).Length > 1000;
+			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
+			Result("V3382 批量损坏文件不闪退继续转", mp4Ok && !form.IsDisposed && bodies.IndexOf("成功 1") >= 0 && bodies.IndexOf("失败 2") >= 0,
+				"好文件mp4=" + mp4Ok + " 主窗活着=" + !form.IsDisposed + " 汇总=[" + bodies.Replace("\r"," ").Replace("\n"," | ") + "]");
+			// 3 取消：30个好MOV批量，点进度窗取消，必须停下且主窗活着
+			List<string> many = new List<string>();
+			for (int i = 0; i < 30; i++) { string f = Path.Combine(dir, "M" + i.ToString("D2") + ".MOV"); File.WriteAllBytes(f, Convert.FromBase64String(MOV_B64)); many.Add(f); }
+			lock (seenDialogBodies) seenDialogBodies.Clear();
+			Thread runTh = new Thread(new ThreadStart(delegate { InvokeOnUI(delegate { mi.Invoke(form, new object[] { many }); }); }));
+			runTh.IsBackground = true; runTh.Start();
+			bool clickedCancel = false;
+			for (int i = 0; i < 40 && !clickedCancel; i++)
+			{
+				Thread.Sleep(500);
+				InvokeOnUI(delegate {
+					foreach (Form f in Application.OpenForms)
+						if (f != form && f.Text == "照片视频转换")
+							foreach (Control c in FindAll(f, x => x is Button, new List<Control>()))
+								if (((Button)c).Text == "取消") { ((Button)c).PerformClick(); clickedCancel = true; }
+				});
+			}
+			bool joined = runTh.Join(60000);
+			Thread.Sleep(1500);
+			string bodies2; lock (seenDialogBodies) bodies2 = string.Join("\n", seenDialogBodies.ToArray());
+			int doneMp4 = 0; try { doneMp4 = Directory.GetFiles(Path.Combine(dir, "转换后"), "M*.mp4").Length; } catch { }
+			Result("V3382 批量转换取消", clickedCancel && joined && !form.IsDisposed && doneMp4 < 30,
+				"点了取消=" + clickedCancel + " 已返回=" + joined + " 已转mp4=" + doneMp4 + "/30 主窗活着=" + !form.IsDisposed + " 汇总=[" + bodies2.Replace("\r"," ").Replace("\n"," | ") + "]");
+			// 4 崩溃日志真写
+			string marker = "V3382TEST-" + Guid.NewGuid().ToString("N");
+			Program.WriteCrashLog(marker, new Exception("test-marker"));
+			string logPath = Program.CrashLogPath();
+			bool logOk = File.Exists(logPath) && File.ReadAllText(logPath).IndexOf(marker) >= 0;
+			try { string txt = File.ReadAllText(logPath); int ix = txt.IndexOf(marker); if (ix >= 0) { int st = txt.LastIndexOf("[", ix); int en = txt.IndexOf("\r\n\r\n", ix); if (st >= 0 && en > st) File.WriteAllText(logPath, txt.Remove(st, en + 4 - st)); } } catch { }
+			Result("V3382 崩溃日志写入", logOk, "日志=" + logPath + " 含标记=" + logOk + "（标记已清理）");
+		}
+		catch (Exception ex) { Result("V3382 闪退隔离专项", false, ex.ToString()); }
+		finally
+		{
+			try { Directory.Delete(dir, true); } catch { }
+			Result("V3382 测试痕迹清理", !Directory.Exists(dir), "临时目录已删=" + !Directory.Exists(dir));
+		}
+	}
 	private const string HEIC_B64 = "AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAAHMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmNDAQNwAAAAkAAAAAAAPPAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAPLoCQGEAAQArQgEBA3AAAAMAkAAAAwAAAwA8oAoIDxZbqSSmubgIaDAgAAADAyAAAAMAIWIAAQAHRAHBcrBiQAAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAAFAAAAA8AAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEgQIDBAAAAHttZGF0AAAAbygBrwYyGmURgFr8/Tf5Je///6pG+h/pNfqrxCY+7ydWrzbibgWcOAAAAwAAAwBCwBluBZzrAAADAAADAAADAAADAAARcAAAAwDOAAADAAADAAADAAAUcAAAAwACsAAAAwAAAwAAAwAAAwAAAwA74A==";
 	private const string MOV_B64 = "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";
 
@@ -1202,7 +1276,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.81") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.82") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
@@ -1210,10 +1284,10 @@ internal static class WinTest
 		try
 		{
 			var m = typeof(MainForm).GetMethod("IsMainExeEntryName", BindingFlags.NonPublic | BindingFlags.Static);
-			bool okNew = (bool)m.Invoke(null, new object[]{"pc-toolkit-V3.3.81.exe"});
+			bool okNew = (bool)m.Invoke(null, new object[]{"pc-toolkit-V3.3.82.exe"});
 			bool okOld = (bool)m.Invoke(null, new object[]{"电脑工具包-V3.3.79.exe"});
 			bool bad1 = (bool)m.Invoke(null, new object[]{"Updater.exe"});
-			bool bad2 = (bool)m.Invoke(null, new object[]{"pc-toolkit-V3.3.81.zip"});
+			bool bad2 = (bool)m.Invoke(null, new object[]{"pc-toolkit-V3.3.82.zip"});
 			bool bad3 = (bool)m.Invoke(null, new object[]{""});
 			Result("V3380 更新包exe英文名判定", okNew && okOld && !bad1 && !bad2 && !bad3,
 				"英文名认=" + okNew + " 旧中文名认=" + okOld + " 误认Updater=" + bad1 + " 误认zip=" + bad2 + " 误认空=" + bad3);
@@ -1235,7 +1309,7 @@ internal static class WinTest
 				"HEIFx64=" + hasHeif64 + "(" + heifSize + "字节) HEIFx86=" + hasHeif86 + " HEVC=" + hasHevc + " 本机HEIF已装=" + heifState + " 版本=" + hargs[0]);
 		}
 		catch (Exception ex) { Result("V3380 HEIF/HEVC内嵌包", false, ex.Message); }
-		// V3.3.81 专项：内嵌 HEVC/HEIF 清单 MinVersion 必须 <=19045（Win10），2.5.55 的 26200 是真机翻车根因
+		// V3.3.82 专项：内嵌 HEVC/HEIF 清单 MinVersion 必须 <=19045（Win10），2.5.55 的 26200 是真机翻车根因
 		try
 		{
 			var asm2 = typeof(MainForm).Assembly;
@@ -1649,6 +1723,7 @@ internal static class WinTest
 			Result("一键装机向导", ok, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
 		}
 		MediaConvertTest();
+		V3382CrashIsolationTest();
 		VcVentoyTest();
 		CancelTest();
 		V3376Test();
