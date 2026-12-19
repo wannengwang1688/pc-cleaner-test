@@ -1053,7 +1053,7 @@ internal static class WinTest
 			double singleMbps = sw1.Elapsed.TotalSeconds > 0 && File.Exists(singlePath) ? new FileInfo(singlePath).Length / 1048576.0 / sw1.Elapsed.TotalSeconds : 0;
 			double multiMbps = sw2.Elapsed.TotalSeconds > 0 ? multiBytes / 1048576.0 / sw2.Elapsed.TotalSeconds : 0;
 			Result("V3383 Geek真文件多线程下载", geekOk && sameHash,
-				"大小=" + multiBytes + " 模式=" + FastDownloader.LastMode + " 连接=" + FastDownloader.LastConnections
+				"大小=" + multiBytes + " 路由=" + FastDownloader.LastRoute + " 模式=" + FastDownloader.LastMode + " 连接=" + FastDownloader.LastConnections
 				+ " 单线程=" + sw1.Elapsed.TotalSeconds.ToString("0.0") + "s(" + singleMbps.ToString("0.0") + "MB/s) 多线程=" + sw2.Elapsed.TotalSeconds.ToString("0.0") + "s(" + multiMbps.ToString("0.0") + "MB/s) sha一致=" + sameHash + " " + multiErr);
 			// 2) 大文件 vc_redist x64 多线程 + PE 头校验
 			string vcPath = Path.Combine(dir, "vc_redist.x64.exe");
@@ -1108,6 +1108,18 @@ internal static class WinTest
 			Result("V3383 不支持Range回退单线程", localOk && FastDownloader.LastMode == "single",
 				"大小=" + localBytes + " 模式=" + FastDownloader.LastMode + " 内容一致=" + localOk + " " + localErr);
 		}
+
+			// 5) WPS 大文件真测速（Ye 实测 NDM 27.6MB/s 42分段，程序旧版 0.1MB/s）
+			string wpsPath = Path.Combine(dir, "WPS_Setup.exe");
+			var sw5 = System.Diagnostics.Stopwatch.StartNew();
+			long wpsBytes = 0; string wpsErr = "";
+			try { wpsBytes = FastDownloader.Download("https://official-package.wpscdn.cn/wps/download/WPS_Setup.exe", wpsPath, null, null, "Mozilla/5.0"); } catch (Exception ex) { wpsErr = ex.Message; }
+			sw5.Stop();
+			bool wpsMz = false;
+			try { using (FileStream fs = File.OpenRead(wpsPath)) { wpsMz = fs.ReadByte() == 'M' && fs.ReadByte() == 'Z'; } } catch { }
+			Result("V3383 WPS大文件真测速", wpsBytes > 200000000 && wpsMz && new FileInfo(wpsPath).Length == wpsBytes,
+				"大小=" + wpsBytes + " 模式=" + FastDownloader.LastMode + " 连接=" + FastDownloader.LastConnections + " 路由=" + FastDownloader.LastRoute
+				+ " 用时=" + sw5.Elapsed.TotalSeconds.ToString("0.0") + "s 速度=" + (wpsBytes/1048576.0/Math.Max(0.1,sw5.Elapsed.TotalSeconds)).ToString("0.0") + "MB/s MZ头=" + wpsMz + " " + wpsErr);
 		catch (Exception ex) { Result("V3383 多线程下载专项", false, ex.ToString()); }
 		finally
 		{
