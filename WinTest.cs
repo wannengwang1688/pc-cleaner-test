@@ -225,6 +225,7 @@ internal static class WinTest
 				if (!IsWindowVisible(h) || h == mainHwnd || !IsOwnWindow(h)) return true;
 				string title = WinText(h);
 				if (title.StartsWith("电脑工具包 V")) return true;
+				if (title == "电脑工具包有新版本") return true; // V3383专项自己真点三按钮，看守不抢
 				if (title == "垃圾清理" || title == "内存清理" || title == "硬盘清理" || title == "系统清理" || title == "启动项管理" || title == "硬件信息" || title == "系统优化" || title == "应用安装" || title == "软件卸载" || title == "工具箱") return true;
 				if (title.IndexOf("硬件信息") >= 0 || title.IndexOf("一键装机向导") >= 0 || title.IndexOf("新手装机") >= 0 || title.IndexOf("装机助手") >= 0 || title.IndexOf("系统优化") >= 0) return true;
 				// 只认本进程窗口：owner 链或类名对话框/WinForms
@@ -955,6 +956,73 @@ internal static class WinTest
 			Result("V3373 网卡自动修复", rr.Length > 0, rr);
 		} catch (Exception ex) { Result("V3373 VC/Ventoy专项", false, ex.Message); }
 	}
+
+	// V3.3.83 更新弹窗三按钮：逐个真点 自动更新/手动下载/以后再说
+	private static void V3383UpdatePromptTest()
+	{
+		string testUrl = "https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.83/pc-toolkit-V3.3.83.zip";
+		string testSha = new string('a', 64);
+		string capAuto = null, capOpened = null;
+		try
+		{
+			MainForm.UpdateAutoOverride = delegate(string u, string v, string h) { capAuto = u + "|" + v + "|" + h; };
+			MainForm.UpdateUrlOpenerOverride = delegate(string u) { capOpened = u; return true; };
+			string[] choices = new string[] { "自动更新", "手动下载", "以后再说" };
+			foreach (string btnText in choices)
+			{
+				capAuto = null; capOpened = null; MainForm.LastUpdateChoice = "";
+				InvokeOnUI(delegate { try { Clipboard.SetText("V3383-SENTINEL"); } catch { } });
+				form.BeginInvoke((MethodInvoker)delegate { form.ShowUpdatePrompt("V3.3.99", "V3383测试更新说明", testUrl, testSha); });
+				// 等弹窗出现，收集按钮
+				Button target = null; List<string> btns = new List<string>(); Form dlg = null;
+				DateTime start = DateTime.Now;
+				while ((DateTime.Now - start).TotalSeconds < 15 && target == null)
+				{
+					Thread.Sleep(400);
+					InvokeOnUI(delegate {
+						dlg = FindOpenForm("电脑工具包有新版本");
+						if (dlg != null)
+						{
+							btns.Clear();
+							foreach (Control c in FindAll(dlg, x => x is Button, new List<Control>())) { btns.Add(((Button)c).Text); if (((Button)c).Text == btnText) target = (Button)c; }
+						}
+					});
+				}
+				Shot("v3383_update_" + btnText);
+				bool threeBtns = btns.Count == 3 && btns.Contains("自动更新") && btns.Contains("手动下载") && btns.Contains("以后再说");
+				if (target != null) ClickAsync(target);
+				// 等弹窗关闭+手动提示框被看守点掉
+				start = DateTime.Now;
+				while ((DateTime.Now - start).TotalSeconds < 20)
+				{
+					Thread.Sleep(500);
+					bool open = true;
+					InvokeOnUI(delegate { open = FindOpenForm("电脑工具包有新版本") != null || FindOpenForm("手动下载新版本") != null; });
+					if (!open && MainForm.LastUpdateChoice != "") break;
+				}
+				Thread.Sleep(800);
+				string clip = "";
+				InvokeOnUI(delegate { try { clip = Clipboard.ContainsText() ? Clipboard.GetText() : ""; } catch { } });
+				if (btnText == "自动更新")
+					Result("V3383 更新弹窗点自动更新", threeBtns && MainForm.LastUpdateChoice == "auto" && capAuto == testUrl + "|V3.3.99|" + testSha && capOpened == null,
+						"三按钮=" + string.Join("/", btns.ToArray()) + " 选择=" + MainForm.LastUpdateChoice + " 自动下载参数=" + capAuto);
+				else if (btnText == "手动下载")
+					Result("V3383 更新弹窗点手动下载", threeBtns && MainForm.LastUpdateChoice == "manual" && capOpened == testUrl && clip == testUrl && capAuto == null,
+						"打开URL=" + capOpened + " 剪贴板=" + clip + " 选择=" + MainForm.LastUpdateChoice);
+				else
+					Result("V3383 更新弹窗点以后再说", threeBtns && MainForm.LastUpdateChoice == "later" && capAuto == null && capOpened == null && clip == "V3383-SENTINEL",
+						"选择=" + MainForm.LastUpdateChoice + " 无下载无打开 剪贴板未动=" + (clip == "V3383-SENTINEL"));
+			}
+		}
+		catch (Exception ex) { Result("V3383 更新弹窗专项", false, ex.ToString()); }
+		finally
+		{
+			MainForm.UpdateAutoOverride = null; MainForm.UpdateUrlOpenerOverride = null;
+			try { InvokeOnUI(delegate { Clipboard.Clear(); }); } catch { }
+			Result("V3383 测试痕迹清理", MainForm.UpdateAutoOverride == null && MainForm.UpdateUrlOpenerOverride == null, "钩子已清 剪贴板已清");
+		}
+	}
+
 	private static void MediaConvertTest()
 	{
 		ClickNav("工具箱");
@@ -1776,6 +1844,7 @@ internal static class WinTest
 			Thread.Sleep(1000);
 			Result("一键装机向导", ok, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
 		}
+		V3383UpdatePromptTest();
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
