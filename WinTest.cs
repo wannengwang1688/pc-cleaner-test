@@ -1179,6 +1179,33 @@ internal static class WinTest
 		}
 	}
 
+	// V3.3.83 官网最新版抓取：逐个应用真抓，记录链接/版本，抓不到明说
+	private static void V3383LatestResolverTest()
+	{
+		try
+		{
+			var adField = typeof(MainForm).GetField("appDownload", BindingFlags.NonPublic | BindingFlags.Static);
+			var ad = (Dictionary<string,string>)adField.GetValue(null);
+			int okCount = 0; List<string> unresolved = new List<string>();
+			foreach (var kv in ad)
+			{
+				string resolved = LatestResolver.Resolve(kv.Key, kv.Value);
+				if (resolved != null) { okCount++; Log("  最新版抓取 OK | " + kv.Key + " | " + LatestResolver.LastResolvedInfo); }
+				else { unresolved.Add(kv.Key); Log("  最新版抓取 未抓到(走打开官网) | " + kv.Key + " | " + LatestResolver.LastResolvedInfo); }
+			}
+			// 装机助手编程类抽查
+			foreach (string id in new string[]{ "python", "nodejs", "go", "obs" })
+			{
+				string resolved = LatestResolver.Resolve(id, "");
+				Log("  最新版抓取 " + (resolved != null ? "OK" : "未抓到") + " | " + id + " | " + LatestResolver.LastResolvedInfo);
+				if (resolved == null) unresolved.Add(id);
+			}
+			Result("V3383 官网最新版抓取", okCount >= 28,
+				"主应用抓到 " + okCount + "/" + ad.Count + " 未抓到走官网=[" + string.Join(",", unresolved.ToArray()) + "]");
+		}
+		catch (Exception ex) { Result("V3383 官网最新版抓取", false, ex.ToString()); }
+	}
+
 	private static void MediaConvertTest()
 	{
 		ClickNav("工具箱");
@@ -2003,6 +2030,7 @@ internal static class WinTest
 		V3383UpdatePromptTest();
 		V3383DownloadTest();
 		V3383WeChatFindTest();
+		V3383LatestResolverTest();
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
