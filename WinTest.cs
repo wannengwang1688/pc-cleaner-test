@@ -1102,11 +1102,9 @@ internal static class WinTest
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
 			Result("V3382 Clash真装回查", installed, "DetectApp=" + installed + " 版本=" + dargs[1] + " 弹窗=[" + bodies.Replace("\r"," ").Replace("\n"," | ") + "]");
 			// 真启动验证界面
-			string exe = null;
-			foreach (string cand in new string[]{ @"C:\Program Files\Clash Verge\Clash Verge.exe",
-				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Clash Verge\Clash Verge.exe"),
-				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Clash Verge\Clash Verge.exe") })
-				if (File.Exists(cand)) { exe = cand; break; }
+			var fm = typeof(MainForm).GetMethod("FindInstalledExe", BindingFlags.NonPublic | BindingFlags.Static);
+			string exe = fm != null ? (string)fm.Invoke(null, new object[]{ "Clash Verge" }) : null;
+			Log("  Clash exe路径=" + exe);
 			bool launched = false; string winTitle = "";
 			System.Diagnostics.Process cp = null;
 			if (exe != null)
