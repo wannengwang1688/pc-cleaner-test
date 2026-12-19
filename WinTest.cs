@@ -1162,13 +1162,13 @@ internal static class WinTest
 			Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\WangCleaner", "WeChatExePath", oldExe);
 			string byRemembered = MainForm.FindWeChatExe();
 			Result("V3383 微信记住手动路径", byRemembered == oldExe, "找到=" + byRemembered);
-		}
 
 			// 微信直链必须是官网最新版 4.2.1（旧 dldir1 WeChatSetup 是 2025-09 旧版）
 			var adField = typeof(MainForm).GetField("appDownload", BindingFlags.NonPublic | BindingFlags.Static);
 			var ad = (Dictionary<string,string>)adField.GetValue(null);
 			string wxUrl; ad.TryGetValue("微信", out wxUrl);
 			Result("V3383 微信官方最新版直链", wxUrl == "https://dldir1v6.qq.com/weixin/Universal/Windows/WeChatWin_4.2.1.exe", "微信链接=" + wxUrl);
+		}
 		catch (Exception ex) { Result("V3383 微信识别专项", false, ex.ToString()); }
 		finally
 		{
