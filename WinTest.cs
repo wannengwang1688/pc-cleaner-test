@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -1023,6 +1024,98 @@ internal static class WinTest
 		}
 	}
 
+	// V3.3.83 多线程下载专项：真文件计时对比 + 完整校验 + 取消真停 + 不支持Range回退
+	private static string Sha256File(string p) { using (var h = System.Security.Cryptography.SHA256.Create()) using (FileStream fs = File.OpenRead(p)) return BitConverter.ToString(h.ComputeHash(fs)).Replace("-","").ToLowerInvariant(); }
+	private static void V3383DownloadTest()
+	{
+		string dir = Path.Combine(Path.GetTempPath(), "v3383-dl-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(dir);
+		try
+		{
+			// 1) Geek 真文件：单线程(旧方式) vs 多线程(新) 计时对比
+			string geekUrl = "https://geekuninstaller.com/geek.zip";
+			string singlePath = Path.Combine(dir, "geek-single.zip");
+			var sw1 = System.Diagnostics.Stopwatch.StartNew();
+			try {
+				var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(geekUrl); req.UserAgent = "Mozilla/5.0";
+				using (var resp = (System.Net.HttpWebResponse)req.GetResponse())
+				using (Stream rs = resp.GetResponseStream())
+				using (FileStream fs = File.Create(singlePath)) { byte[] b = new byte[65536]; int n; while ((n = rs.Read(b,0,b.Length)) > 0) fs.Write(b,0,n); }
+			} catch (Exception ex) { Log("  Geek单线程下载失败: " + ex.Message); }
+			sw1.Stop();
+			string multiPath = Path.Combine(dir, "geek-multi.zip");
+			var sw2 = System.Diagnostics.Stopwatch.StartNew();
+			long multiBytes = 0; string multiErr = "";
+			try { multiBytes = FastDownloader.Download(geekUrl, multiPath, null, null, "Mozilla/5.0"); } catch (Exception ex) { multiErr = ex.Message; }
+			sw2.Stop();
+			bool geekOk = multiBytes > 1000000 && File.Exists(multiPath) && new FileInfo(multiPath).Length == multiBytes;
+			bool sameHash = geekOk && File.Exists(singlePath) && new FileInfo(singlePath).Length == multiBytes && Sha256File(singlePath) == Sha256File(multiPath);
+			double singleMbps = sw1.Elapsed.TotalSeconds > 0 && File.Exists(singlePath) ? new FileInfo(singlePath).Length / 1048576.0 / sw1.Elapsed.TotalSeconds : 0;
+			double multiMbps = sw2.Elapsed.TotalSeconds > 0 ? multiBytes / 1048576.0 / sw2.Elapsed.TotalSeconds : 0;
+			Result("V3383 Geek真文件多线程下载", geekOk && sameHash,
+				"大小=" + multiBytes + " 模式=" + FastDownloader.LastMode + " 连接=" + FastDownloader.LastConnections
+				+ " 单线程=" + sw1.Elapsed.TotalSeconds.ToString("0.0") + "s(" + singleMbps.ToString("0.0") + "MB/s) 多线程=" + sw2.Elapsed.TotalSeconds.ToString("0.0") + "s(" + multiMbps.ToString("0.0") + "MB/s) sha一致=" + sameHash + " " + multiErr);
+			// 2) 大文件 vc_redist x64 多线程 + PE 头校验
+			string vcPath = Path.Combine(dir, "vc_redist.x64.exe");
+			var sw3 = System.Diagnostics.Stopwatch.StartNew();
+			long vcBytes = 0; string vcErr = "";
+			try { vcBytes = FastDownloader.Download("https://aka.ms/vs/17/release/vc_redist.x64.exe", vcPath, null, null, "Mozilla/5.0"); } catch (Exception ex) { vcErr = ex.Message; }
+			sw3.Stop();
+			bool mz = false;
+			try { using (FileStream fs = File.OpenRead(vcPath)) { int a = fs.ReadByte(), b2 = fs.ReadByte(); mz = a == 'M' && b2 == 'Z'; } } catch { }
+			Result("V3383 运行库大文件多线程下载", vcBytes > 10000000 && mz && new FileInfo(vcPath).Length == vcBytes,
+				"大小=" + vcBytes + " 模式=" + FastDownloader.LastMode + " 连接=" + FastDownloader.LastConnections + " 用时=" + sw3.Elapsed.TotalSeconds.ToString("0.0") + "s 速度=" + (vcBytes/1048576.0/Math.Max(0.1,sw3.Elapsed.TotalSeconds)).ToString("0.0") + "MB/s MZ头=" + mz + " " + vcErr);
+			// 3) 取消真停：下大文件 1.5 秒后取消，应在 10 秒内抛取消
+			bool[] cancelFlag = new bool[]{ false };
+			string cancelPath = Path.Combine(dir, "cancel.part");
+			Exception cancelEx = null; bool cancelDone = false;
+			Thread cth = new Thread(new ThreadStart(delegate {
+				try { FastDownloader.Download("https://aka.ms/vs/17/release/vc_redist.x64.exe", cancelPath, null, delegate { return cancelFlag[0]; }, "Mozilla/5.0"); }
+				catch (Exception ex) { cancelEx = ex; }
+				cancelDone = true;
+			}));
+			cth.IsBackground = true; cth.Start();
+			Thread.Sleep(1500); cancelFlag[0] = true;
+			var swc = System.Diagnostics.Stopwatch.StartNew();
+			bool joined = cth.Join(10000); swc.Stop();
+			Result("V3383 下载取消真停", joined && cancelDone && cancelEx is OperationCanceledException,
+				"取消后停止用时=" + swc.Elapsed.TotalSeconds.ToString("0.0") + "s 异常=" + (cancelEx == null ? "无" : cancelEx.GetType().Name));
+			// 4) 不支持 Range 的本地服务器 -> 自动回退单线程，内容完整
+			byte[] payload = new byte[3 * 1024 * 1024];
+			new Random(42).NextBytes(payload);
+			var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+			listener.Start();
+			int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+			Thread srv = new Thread(new ThreadStart(delegate {
+				try {
+					using (var client = listener.AcceptTcpClient())
+					using (NetworkStream ns = client.GetStream())
+					{
+						byte[] rb = new byte[4096]; ns.Read(rb, 0, rb.Length);
+						string head = "HTTP/1.1 200 OK\r\nContent-Length: " + payload.Length + "\r\nConnection: close\r\n\r\n";
+						byte[] hb = System.Text.Encoding.ASCII.GetBytes(head);
+						ns.Write(hb, 0, hb.Length); ns.Write(payload, 0, payload.Length); ns.Flush();
+					}
+				} catch { }
+			}));
+			srv.IsBackground = true; srv.Start();
+			string localPath = Path.Combine(dir, "local.bin");
+			long localBytes = 0; string localErr = "";
+			try { localBytes = FastDownloader.Download("http://127.0.0.1:" + port + "/file.bin", localPath, null, null, "Mozilla/5.0"); } catch (Exception ex) { localErr = ex.Message; }
+			try { listener.Stop(); } catch { }
+			bool localOk = localBytes == payload.Length && File.Exists(localPath);
+			if (localOk) { byte[] got = File.ReadAllBytes(localPath); for (int i = 0; i < payload.Length; i += 65536) if (got[i] != payload[i]) { localOk = false; break; } }
+			Result("V3383 不支持Range回退单线程", localOk && FastDownloader.LastMode == "single",
+				"大小=" + localBytes + " 模式=" + FastDownloader.LastMode + " 内容一致=" + localOk + " " + localErr);
+		}
+		catch (Exception ex) { Result("V3383 多线程下载专项", false, ex.ToString()); }
+		finally
+		{
+			try { Directory.Delete(dir, true); } catch { }
+			Result("V3383 下载测试痕迹清理", !Directory.Exists(dir), "临时目录已删=" + !Directory.Exists(dir));
+		}
+	}
+
 	private static void MediaConvertTest()
 	{
 		ClickNav("工具箱");
@@ -1845,6 +1938,7 @@ internal static class WinTest
 			Result("一键装机向导", ok, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
 		}
 		V3383UpdatePromptTest();
+		V3383DownloadTest();
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
