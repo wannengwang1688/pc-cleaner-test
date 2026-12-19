@@ -1070,12 +1070,12 @@ internal static class WinTest
 			string cancelPath = Path.Combine(dir, "cancel.part");
 			Exception cancelEx = null; bool cancelDone = false;
 			Thread cth = new Thread(new ThreadStart(delegate {
-				try { FastDownloader.Download("https://aka.ms/vs/17/release/vc_redist.x64.exe", cancelPath, null, delegate { return cancelFlag[0]; }, "Mozilla/5.0"); }
+				try { FastDownloader.Download("https://official-package.wpscdn.cn/wps/download/WPS_Setup.exe", cancelPath, null, delegate { return cancelFlag[0]; }, "Mozilla/5.0"); }
 				catch (Exception ex) { cancelEx = ex; }
 				cancelDone = true;
 			}));
 			cth.IsBackground = true; cth.Start();
-			Thread.Sleep(1500); cancelFlag[0] = true;
+			Thread.Sleep(1000); cancelFlag[0] = true;
 			var swc = System.Diagnostics.Stopwatch.StartNew();
 			bool joined = cth.Join(10000); swc.Stop();
 			Result("V3383 下载取消真停", joined && cancelDone && cancelEx is OperationCanceledException,
