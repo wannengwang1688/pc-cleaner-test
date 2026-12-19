@@ -1107,7 +1107,6 @@ internal static class WinTest
 			if (localOk) { byte[] got = File.ReadAllBytes(localPath); for (int i = 0; i < payload.Length; i += 65536) if (got[i] != payload[i]) { localOk = false; break; } }
 			Result("V3383 不支持Range回退单线程", localOk && FastDownloader.LastMode == "single",
 				"大小=" + localBytes + " 模式=" + FastDownloader.LastMode + " 内容一致=" + localOk + " " + localErr);
-		}
 
 			// 5) WPS 大文件真测速（Ye 实测 NDM 27.6MB/s 42分段，程序旧版 0.1MB/s）
 			string wpsPath = Path.Combine(dir, "WPS_Setup.exe");
@@ -1120,6 +1119,7 @@ internal static class WinTest
 			Result("V3383 WPS大文件真测速", wpsBytes > 200000000 && wpsMz && new FileInfo(wpsPath).Length == wpsBytes,
 				"大小=" + wpsBytes + " 模式=" + FastDownloader.LastMode + " 连接=" + FastDownloader.LastConnections + " 路由=" + FastDownloader.LastRoute
 				+ " 用时=" + sw5.Elapsed.TotalSeconds.ToString("0.0") + "s 速度=" + (wpsBytes/1048576.0/Math.Max(0.1,sw5.Elapsed.TotalSeconds)).ToString("0.0") + "MB/s MZ头=" + wpsMz + " " + wpsErr);
+		}
 		catch (Exception ex) { Result("V3383 多线程下载专项", false, ex.ToString()); }
 		finally
 		{
