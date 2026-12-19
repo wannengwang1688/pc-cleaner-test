@@ -1128,6 +1128,51 @@ internal static class WinTest
 		}
 	}
 
+	// V3.3.83 微信双开识别：模拟目录结构 + 卸载表 + 记住路径
+	private static void V3383WeChatFindTest()
+	{
+		string dir = Path.Combine(Path.GetTempPath(), "v3383-wx-" + Guid.NewGuid().ToString("N"));
+		string unKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WangCleanerWxTest";
+		try
+		{
+			// 模拟 4.x 版本子目录结构
+			string verDir = Path.Combine(dir, "Tencent", "Weixin", "4.1.2.3");
+			Directory.CreateDirectory(verDir);
+			string fakeExe = Path.Combine(verDir, "Weixin.exe");
+			File.WriteAllBytes(fakeExe, new byte[]{ 0x4D, 0x5A });
+			string byDir = MainForm.WeChatExeInDir(Path.Combine(dir, "Tencent", "Weixin"));
+			Result("V3383 微信版本子目录识别", byDir == fakeExe, "找到=" + byDir);
+			// 模拟旧版 WeChat 根目录
+			string oldDir = Path.Combine(dir, "Tencent", "WeChat");
+			Directory.CreateDirectory(oldDir);
+			string oldExe = Path.Combine(oldDir, "WeChat.exe");
+			File.WriteAllBytes(oldExe, new byte[]{ 0x4D, 0x5A });
+			Result("V3383 微信旧版目录识别", MainForm.WeChatExeInDir(oldDir) == oldExe, "找到=" + MainForm.WeChatExeInDir(oldDir));
+			// 卸载表模拟：DisplayName=微信 InstallLocation 指向模拟根目录（CI 无真微信时应命中）
+			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(unKey))
+			{
+				k.SetValue("DisplayName", "微信");
+				k.SetValue("InstallLocation", Path.Combine(dir, "Tencent", "Weixin"));
+				k.SetValue("DisplayIcon", fakeExe + ",0");
+			}
+			string byUninstall = MainForm.FindWeChatExe();
+			Result("V3383 微信卸载表识别", byUninstall == fakeExe, "找到=" + byUninstall + "（CI无真微信，命中模拟卸载表）");
+			// 记住路径：手动选定后写入，优先命中
+			Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(unKey, false);
+			Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\WangCleaner", "WeChatExePath", oldExe);
+			string byRemembered = MainForm.FindWeChatExe();
+			Result("V3383 微信记住手动路径", byRemembered == oldExe, "找到=" + byRemembered);
+		}
+		catch (Exception ex) { Result("V3383 微信识别专项", false, ex.ToString()); }
+		finally
+		{
+			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(unKey, false); } catch { }
+			try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\WangCleaner", true)) { if (k != null) k.DeleteValue("WeChatExePath", false); } } catch { }
+			try { Directory.Delete(dir, true); } catch { }
+			Result("V3383 微信测试痕迹清理", !Directory.Exists(dir), "临时目录/注册表测试项已删");
+		}
+	}
+
 	private static void MediaConvertTest()
 	{
 		ClickNav("工具箱");
@@ -1951,6 +1996,7 @@ internal static class WinTest
 		}
 		V3383UpdatePromptTest();
 		V3383DownloadTest();
+		V3383WeChatFindTest();
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
