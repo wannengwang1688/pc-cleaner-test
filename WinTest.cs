@@ -1114,19 +1114,19 @@ internal static class WinTest
 				{
 					Thread.Sleep(1000);
 					try { cp.Refresh(); if (cp.MainWindowHandle != IntPtr.Zero && cp.MainWindowTitle.Length > 0) { launched = true; winTitle = cp.MainWindowTitle; } } catch { }
-					if (!launched) foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("Clash Verge"))
+					if (!launched) foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("clash-verge"))
 						try { if (q.MainWindowHandle != IntPtr.Zero && q.MainWindowTitle.Length > 0) { launched = true; winTitle = q.MainWindowTitle; } } catch { }
 				}
 				Shot("v3382_clash_launched");
 			}
 			Result("V3382 Clash启动界面", launched, "exe=" + exe + " 窗口标题=[" + winTitle + "]");
 			// 清理：关 Clash 进程（CI 一次性环境，安装本身不卸载）
-			foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("Clash Verge"))
+			foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("clash-verge"))
 				try { q.Kill(); } catch { }
 			foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("verge-mihomo"))
 				try { q.Kill(); } catch { }
 			Thread.Sleep(1000);
-			Result("V3382 Clash测试清理", System.Diagnostics.Process.GetProcessesByName("Clash Verge").Length == 0, "Clash进程已关");
+			Result("V3382 Clash测试清理", System.Diagnostics.Process.GetProcessesByName("clash-verge").Length == 0, "Clash进程已关");
 		}
 		catch (Exception ex) { Result("V3382 Clash内嵌专项", false, ex.ToString()); }
 	}
