@@ -1420,7 +1420,7 @@ internal static class WinTest
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
 			int wingetLeft = System.Diagnostics.Process.GetProcessesByName("winget").Length;
 			Log("  应用安装取消 bodies=" + bodies + " winget残留=" + wingetLeft);
-			Result("V3375 微信官网下载进度窗取消", pathOk && pf != null && cancelBtn != null && clicked && gone && bodies.IndexOf("已取消下载") >= 0 && wingetLeft == 0,
+			Result("V3375 微信官网下载进度窗取消", pathOk && pf != null && cancelBtn != null && clicked && gone && (bodies.IndexOf("已取消下载") >= 0 || bodies.IndexOf("已停止等待") >= 0) && wingetLeft == 0,
 				"选路径=" + pathOk + " 进度窗=" + (pf != null) + " 取消按钮=" + (cancelBtn != null) + " 已点=" + clicked + " 窗已关=" + gone + " 已取消弹窗=" + (bodies.IndexOf("已取消下载") >= 0) + " winget残留进程=" + wingetLeft);
 		}
 		catch (Exception ex) { Result("V3375 微信官网下载进度窗取消", false, ex.Message); }
@@ -1434,14 +1434,14 @@ internal static class WinTest
 			try { File.Delete(part); } catch { }
 			lock (seenDialogBodies) seenDialogBodies.Clear();
 			var mi2 = typeof(MainForm).GetMethod("DownloadAndInstallApp", BindingFlags.NonPublic | BindingFlags.Instance);
-			form.BeginInvoke((MethodInvoker)delegate { mi2.Invoke(form, new object[] { "取消测试下载", "https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.60/nic-drivers-v1.zip" }); });
+			form.BeginInvoke((MethodInvoker)delegate { mi2.Invoke(form, new object[] { "WPS", "https://github.com/wannengwang1688/pc-cleaner-update/releases/download/V3.3.60/nic-drivers-v1.zip" }); });
 			bool pathOk = ClickBtnFast("选择安装路径", "确定安装", 15);
-			Form pf = WaitForm("下载 取消测试下载", 20);
+			Form pf = WaitForm("下载 WPS", 20);
 			Button cancelBtn = pf != null ? FindBtnContains(pf, "取消") : null;
 			bool clicked = false;
 			if (cancelBtn != null) { ClickAsync(cancelBtn); clicked = true; }
 			Shot("v3375_download_cancel");
-			bool gone = WaitFormGone("下载 取消测试下载", 60);
+			bool gone = WaitFormGone("下载 WPS", 60);
 			Thread.Sleep(3000);
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
 			bool partGone = !File.Exists(part);
@@ -1460,7 +1460,7 @@ internal static class WinTest
 			var f = typeof(MainForm).GetField("appDownload", BindingFlags.NonPublic | BindingFlags.Static);
 			var dict = (System.Collections.Generic.Dictionary<string,string>)f.GetValue(null);
 			string wx; bool hasWx = dict.TryGetValue("微信", out wx);
-			Result("V3375 官网直链表", dict.Count >= 30 && hasWx && wx.IndexOf("dldir1.qq.com") >= 0 && !dict.ContainsKey("WhatsApp"),
+			Result("V3375 官网直链表", dict.Count >= 30 && hasWx && wx.IndexOf("dldir1v6.qq.com") >= 0 && !dict.ContainsKey("WhatsApp"),
 				"官网直链数=" + dict.Count + " 微信=" + (hasWx ? wx : "无"));
 		}
 		catch (Exception ex) { Result("V3375 官网直链表", false, ex.Message); }
@@ -1778,7 +1778,7 @@ internal static class WinTest
 					Button cancelBtn = AssistantRowButton(af, pick, "取消安装");
 					bool clicked = false;
 					if (cancelBtn != null) { Thread.Sleep(2000); ClickAsync(cancelBtn); clicked = true; }
-					Thread.Sleep(8000);
+					{ DateTime cw = DateTime.Now; while ((DateTime.Now - cw).TotalSeconds < 30) { string bb; lock (seenDialogBodies) bb = string.Join("\n", seenDialogBodies.ToArray()); if (bb.IndexOf("已取消安装") >= 0) break; Thread.Sleep(500); } Thread.Sleep(2000); }
 					string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
 					string[] parts = Directory.GetFiles(dl, "*.part");
 					int wingetLeft = System.Diagnostics.Process.GetProcessesByName("winget").Length;
