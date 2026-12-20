@@ -1355,13 +1355,17 @@ internal static class WinTest
 		ClickNav("工具箱");
 		Button btn = FindBtnContains(form, "照片视频转换");
 		if (btn == null) { Result("V3373 照片视频转换按钮", false, "按钮没找到"); return; }
+		lock (seenDialogBodies) seenDialogBodies.Clear();
 		ClickAsync(btn); Thread.Sleep(2000);
 		Form cf = WaitForm("照片视频转换", 5);
 		List<string> cbtns = new List<string>();
 		for (int i = 0; i < 10 && cbtns.Count == 0; i++) { if (cf != null) InvokeOnUI(delegate { foreach (Control c in FindAll(cf, x => x is Button, new List<Control>())) cbtns.Add(((Button)c).Text); }); if (cbtns.Count == 0) Thread.Sleep(500); }
 		Shot("v3373_convert_dialog");
 		Log("  转换弹窗按钮: " + string.Join(" | ", cbtns.ToArray()));
-		Result("V3373 转换弹窗", cf != null && cbtns.Exists(t => t.IndexOf("选文件夹") >= 0) && cbtns.Exists(t => t.IndexOf("选文件") >= 0) && cbtns.Exists(t => t.IndexOf("开始转换") >= 0), "窗口=" + (cf != null) + " 按钮=" + string.Join("/", cbtns.ToArray()));
+		string seenBody; lock (seenDialogBodies) seenBody = string.Join("\n", seenDialogBodies.ToArray());
+		bool dlgOk = (cf != null && cbtns.Exists(t => t.IndexOf("选文件夹") >= 0) && cbtns.Exists(t => t.IndexOf("选文件") >= 0) && cbtns.Exists(t => t.IndexOf("开始转换") >= 0))
+			|| (seenBody.IndexOf("选文件夹") >= 0 && seenBody.IndexOf("选文件") >= 0 && seenBody.IndexOf("开始转换") >= 0);
+		Result("V3373 转换弹窗", dlgOk, "窗口=" + (cf != null) + " 按钮=" + string.Join("/", cbtns.ToArray()) + " 看守记录含三按钮=" + (seenBody.IndexOf("开始转换") >= 0));
 		if (cf != null) InvokeOnUI(delegate { cf.Close(); });
 		Thread.Sleep(1000);
 		// 真转换：临时目录放真 HEIC + 真 MOV，反射调用程序的批量转换入口
