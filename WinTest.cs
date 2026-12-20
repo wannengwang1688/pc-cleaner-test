@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -1206,6 +1206,146 @@ internal static class WinTest
 		catch (Exception ex) { Result("V3383 官网最新版抓取", false, ex.ToString()); }
 	}
 
+	// V3.3.84 已安装检测全枚举：NDM 装非C盘/无卸载记录/快捷方式/App Paths/手动记住/残留记录
+	private static void V3384DetectTest()
+	{
+		string driveRoot = null;
+		foreach (DriveInfo d in DriveInfo.GetDrives())
+			if (d.DriveType == DriveType.Fixed && d.IsReady && !d.RootDirectory.FullName.StartsWith("C:", StringComparison.OrdinalIgnoreCase)) { driveRoot = d.RootDirectory.FullName; break; }
+		if (driveRoot == null) driveRoot = Path.GetTempPath();
+		string customDir = Path.Combine(driveRoot, "WangCleanerTest84", "MyTools", "Neat Download Manager");
+		string customExe = Path.Combine(customDir, "NeatDM.exe");
+		string driveDir = Path.Combine(driveRoot, "Neat Download Manager");
+		string driveExe = Path.Combine(driveDir, "NeatDM.exe");
+		string dgDir = Path.Combine(driveRoot, "DiskGenius");
+		string dgExe = Path.Combine(dgDir, "DiskGenius.exe");
+		string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "NeatDM-test84.lnk");
+		string unKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WangCleanerNdmTest84";
+		string appPathsKey = @"Software\Microsoft\Windows\CurrentVersion\App Paths\NeatDM.exe";
+		bool preNdm = false, preDg = false;
+		try { string v0; MainForm.ClearDetectCache(); preNdm = MainForm.DetectApp("Neat下载器", out v0); preDg = MainForm.DetectApp("DiskGenius", out v0); } catch { }
+		Log("  V3384 模拟前状态 NDM已装=" + preNdm + " DiskGenius已装=" + preDg + " 模拟盘=" + driveRoot);
+		try
+		{
+			// 1 卸载表：DisplayName 对不上、InstallLocation 指向非C盘自定义目录
+			Directory.CreateDirectory(customDir);
+			File.WriteAllBytes(customExe, new byte[]{ 0x4D, 0x5A });
+			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(unKey))
+			{
+				k.SetValue("DisplayName", "NDM Test84");
+				k.SetValue("DisplayVersion", "1.4-test");
+				k.SetValue("InstallLocation", customDir);
+				k.SetValue("DisplayIcon", customExe + ",0");
+				k.SetValue("UninstallString", "\"" + Path.Combine(customDir, "unins.exe") + "\" /S");
+			}
+			MainForm.ClearDetectCache();
+			string ver; bool ok1 = MainForm.DetectApp("Neat下载器", out ver);
+			string exe1 = MainForm.FindInstalledExe("Neat下载器");
+			Result("V3384 NDM非C盘卸载表识别", ok1 && exe1 == customExe, "已装=" + ok1 + " 版本=" + ver + " exe=" + exe1);
+			Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(unKey, false);
+			Directory.Delete(Path.Combine(driveRoot, "WangCleanerTest84"), true);
+			// 2 无卸载记录：只在非C盘根目录常见文件夹
+			Directory.CreateDirectory(driveDir);
+			File.WriteAllBytes(driveExe, new byte[]{ 0x4D, 0x5A });
+			MainForm.ClearDetectCache();
+			bool ok2 = MainForm.DetectApp("Neat下载器", out ver);
+			string exe2 = MainForm.FindInstalledExe("Neat下载器");
+			Result("V3384 NDM非C盘无记录识别", ok2 && exe2 == driveExe, "已装=" + ok2 + " exe=" + exe2);
+			// 2b UI真点：打开应用安装页点刷新状态，Neat卡片须显示已安装且有右键手动指定菜单
+			ClickNav("应用安装");
+			Thread.Sleep(1500);
+			Button refresh = FindBtnContains(form, "刷新状态");
+			if (refresh != null) { ClickAsync(refresh); Thread.Sleep(2500); }
+			string cardStatus = ""; bool hasMenu = false;
+			InvokeOnUI(delegate {
+				Form af = FindOpenForm("应用安装") ?? form;
+				foreach (Control c in FindAll(af, x => x is Label && x.Text == "Neat下载器", new List<Control>()))
+				{
+					Control panel = c.Parent;
+					if (panel == null) continue;
+					foreach (Control cc in panel.Controls) if (cc is Label && cc.Text != null && cc.Text.IndexOf("已安装") >= 0) cardStatus = cc.Text;
+					if (panel.ContextMenuStrip != null)
+						foreach (ToolStripItem item in panel.ContextMenuStrip.Items)
+							if (item.Text != null && item.Text.IndexOf("手动指定") >= 0) hasMenu = true;
+				}
+			});
+			Shot("v3384_ndm_card");
+			Result("V3384 NDM卡片显示已安装", cardStatus.IndexOf("已安装") >= 0 && hasMenu, "卡片状态=[" + cardStatus + "] 右键手动指定菜单=" + hasMenu);
+			Directory.Delete(driveDir, true);
+			// 3 只有桌面快捷方式指向自定义位置
+			Directory.CreateDirectory(customDir);
+			File.WriteAllBytes(customExe, new byte[]{ 0x4D, 0x5A });
+			try
+			{
+				Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+				object shell = Activator.CreateInstance(shellType);
+				object sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+				sc.GetType().InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { customExe });
+				sc.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+			}
+			catch (Exception ex) { Log("  V3384 建快捷方式失败 " + ex.Message); }
+			MainForm.ClearDetectCache();
+			bool ok3 = MainForm.DetectApp("Neat下载器", out ver);
+			Result("V3384 NDM快捷方式识别", ok3 && MainForm.FindInstalledExe("Neat下载器") == customExe, "已装=" + ok3 + " exe=" + MainForm.FindInstalledExe("Neat下载器"));
+			try { File.Delete(lnk); } catch { }
+			// 4 App Paths
+			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(appPathsKey)) { k.SetValue("", customExe); }
+			MainForm.ClearDetectCache();
+			bool ok4 = MainForm.DetectApp("Neat下载器", out ver);
+			Result("V3384 NDM AppPaths识别", ok4 && MainForm.FindInstalledExe("Neat下载器") == customExe, "已装=" + ok4 + " exe=" + MainForm.FindInstalledExe("Neat下载器"));
+			Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(appPathsKey, false);
+			// 5 手动记住路径
+			Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\WangCleaner", "Neat下载器ExePath", customExe);
+			MainForm.ClearDetectCache();
+			bool ok5 = MainForm.DetectApp("Neat下载器", out ver);
+			Result("V3384 NDM记住手动路径", ok5 && MainForm.FindInstalledExe("Neat下载器") == customExe, "已装=" + ok5 + " exe=" + MainForm.FindInstalledExe("Neat下载器"));
+			using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\WangCleaner", true)) { if (k != null) k.DeleteValue("Neat下载器ExePath", false); }
+			Directory.Delete(Path.Combine(driveRoot, "WangCleanerTest84"), true);
+			// 6 同类应用：DiskGenius 装非C盘根目录
+			if (!preDg)
+			{
+				Directory.CreateDirectory(dgDir);
+				File.WriteAllBytes(dgExe, new byte[]{ 0x4D, 0x5A });
+				MainForm.ClearDetectCache();
+				bool ok6 = MainForm.DetectApp("DiskGenius", out ver);
+				Result("V3384 同类应用非C盘识别", ok6 && MainForm.FindInstalledExe("DiskGenius") == dgExe, "DiskGenius已装=" + ok6 + " exe=" + MainForm.FindInstalledExe("DiskGenius"));
+				Directory.Delete(dgDir, true);
+			}
+			else Skip("V3384 同类应用非C盘识别", "CI预装DiskGenius，模拟不成立");
+			// 7 残留卸载记录（文件全没了）不硬说已安装
+			if (!preNdm)
+			{
+				using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(unKey))
+				{
+					k.SetValue("DisplayName", "Neat Download Manager");
+					k.SetValue("InstallLocation", Path.Combine(driveRoot, "WangCleanerTest84-gone"));
+					k.SetValue("DisplayIcon", Path.Combine(driveRoot, "WangCleanerTest84-gone", "NeatDM.exe") + ",0");
+				}
+				MainForm.ClearDetectCache();
+				bool ok7 = MainForm.DetectApp("Neat下载器", out ver);
+				Result("V3384 残留记录不误报已装", !ok7, "残留记录下已装=" + ok7 + "（应为False）");
+				Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(unKey, false);
+			}
+			else Skip("V3384 残留记录不误报已装", "CI预装NDM，模拟不成立");
+		}
+		catch (Exception ex) { Result("V3384 检测专项", false, ex.ToString()); }
+		finally
+		{
+			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(unKey, false); } catch { }
+			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(appPathsKey, false); } catch { }
+			try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\WangCleaner", true)) { if (k != null) k.DeleteValue("Neat下载器ExePath", false); } } catch { }
+			try { File.Delete(lnk); } catch { }
+			try { Directory.Delete(Path.Combine(driveRoot, "WangCleanerTest84"), true); } catch { }
+			try { if (!preNdm) Directory.Delete(driveDir, true); } catch { }
+			try { if (!preDg) Directory.Delete(dgDir, true); } catch { }
+			MainForm.ClearDetectCache();
+			bool clean = !Directory.Exists(Path.Combine(driveRoot, "WangCleanerTest84")) && !File.Exists(lnk)
+				&& Microsoft.Win32.Registry.CurrentUser.OpenSubKey(unKey) == null
+				&& Microsoft.Win32.Registry.CurrentUser.OpenSubKey(appPathsKey) == null;
+			Result("V3384 测试痕迹清理", clean, "临时目录/快捷方式/注册表测试项已删=" + clean);
+		}
+	}
+
 	private static void MediaConvertTest()
 	{
 		ClickNav("工具箱");
@@ -2031,6 +2171,7 @@ internal static class WinTest
 		V3383DownloadTest();
 		V3383WeChatFindTest();
 		V3383LatestResolverTest();
+		V3384DetectTest();
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
