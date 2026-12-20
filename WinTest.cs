@@ -1316,6 +1316,19 @@ internal static class WinTest
 				Directory.Delete(dgDir, true);
 			}
 			else Skip("V3384 同类应用非C盘识别", "CI预装DiskGenius，模拟不成立");
+			// 6b 自定义一层文件夹：D:\\VX84\\Weixin\\Weixin.exe（Ye 真机 D:\\VX\\Weixin 同款）
+			try
+			{
+				string vxDir = Path.Combine(driveRoot, "VX84", "Weixin");
+				Directory.CreateDirectory(vxDir);
+				File.Copy(Application.ExecutablePath, Path.Combine(vxDir, "Weixin.exe"), true);
+				MainForm.ClearDetectCache();
+				string vxVer; bool vxOk = MainForm.DetectApp("微信", out vxVer);
+				Result("V3384 微信自定义目录识别", vxOk, "微信已装=" + vxOk + " exe=" + MainForm.FindInstalledExe("微信"));
+				Directory.Delete(Path.Combine(driveRoot, "VX84"), true);
+				MainForm.ClearDetectCache();
+			}
+			catch (Exception ex) { Result("V3384 微信自定义目录识别", false, ex.Message); }
 			// 7 残留卸载记录（文件全没了）不硬说已安装
 			if (!preNdm)
 			{
