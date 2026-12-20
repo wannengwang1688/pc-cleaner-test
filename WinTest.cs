@@ -1252,10 +1252,13 @@ internal static class WinTest
 			string exe2 = MainForm.FindInstalledExe("Neat下载器");
 			Result("V3384 NDM非C盘无记录识别", ok2 && exe2 == driveExe, "已装=" + ok2 + " exe=" + exe2);
 			// 2b UI真点：打开应用安装页点刷新状态，Neat卡片须显示已安装且有右键手动指定菜单
-			ClickNav("应用安装");
-			Thread.Sleep(1500);
-			Button refresh = FindBtnContains(form, "刷新状态");
-			if (refresh != null) { ClickAsync(refresh); Thread.Sleep(2500); }
+			MainForm.ClearDetectCache();
+			InvokeOnUI(delegate { Button nav = FindButton(form, "  应用安装"); if (nav != null) nav.PerformClick(); });
+			Form appsForm = WaitForm("应用安装", 15);
+			Thread.Sleep(1000);
+			Button refresh = appsForm != null ? FindBtnContains(appsForm, "刷新状态") : null;
+			if (refresh != null) { ClickAsync(refresh); Thread.Sleep(3000); }
+			Log("  V3384 应用安装窗=" + (appsForm != null) + " 刷新按钮=" + (refresh != null));
 			string cardStatus = ""; bool hasMenu = false;
 			InvokeOnUI(delegate {
 				Form af = FindOpenForm("应用安装") ?? form;
@@ -1271,6 +1274,7 @@ internal static class WinTest
 			});
 			Shot("v3384_ndm_card");
 			Result("V3384 NDM卡片显示已安装", cardStatus.IndexOf("已安装") >= 0 && hasMenu, "卡片状态=[" + cardStatus + "] 右键手动指定菜单=" + hasMenu);
+			if (appsForm != null) { InvokeOnUI(delegate { try { appsForm.Close(); } catch { } }); Thread.Sleep(800); }
 			Directory.Delete(driveDir, true);
 			// 3 只有桌面快捷方式指向自定义位置
 			Directory.CreateDirectory(customDir);
@@ -1487,7 +1491,7 @@ internal static class WinTest
 			var mi = typeof(MainForm).GetMethod("InstallClashVergeEmbedded", BindingFlags.NonPublic | BindingFlags.Instance);
 			InvokeOnUI(delegate { mi.Invoke(form, null); });
 			Thread.Sleep(2000);
-			var dm = typeof(MainForm).GetMethod("DetectApp", BindingFlags.NonPublic | BindingFlags.Static);
+			var dm = typeof(MainForm).GetMethod("DetectApp", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
 			object[] dargs = new object[]{ "Clash Verge", null };
 			bool installed = (bool)dm.Invoke(null, dargs);
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
@@ -1721,7 +1725,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.83") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.84") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
