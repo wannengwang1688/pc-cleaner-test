@@ -1196,6 +1196,7 @@ internal static class WinTest
 			Result("V3385 装到桌面生成双开", File.Exists(ps1) && File.Exists(lnk) && psText.IndexOf("XWeChat_App_Instance_Identity_Mutex_Name") >= 0,
 				"ps1=" + File.Exists(ps1) + " lnk=" + File.Exists(lnk) + " 含互斥体处理=" + (psText.IndexOf("XWeChat_App_Instance_Identity_Mutex_Name") >= 0));
 			try { Type st = Type.GetTypeFromProgID("WScript.Shell"); object sh = Activator.CreateInstance(st); object scx = st.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[]{ lnk }); Log("  V3385 lnk target=" + scx.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, scx, null) + " args=" + scx.GetType().InvokeMember("Arguments", BindingFlags.GetProperty, null, scx, null)); } catch (Exception lex) { Log("  V3385 lnk readback fail " + lex.Message); }
+			try { var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('" + ps1 + "',[ref]$null,[ref]$e); if($e){$e|ForEach-Object{$_.Message}; exit 1}\""); psi.UseShellExecute=false; psi.RedirectStandardOutput=true; psi.RedirectStandardError=true; var pp=System.Diagnostics.Process.Start(psi); string po=pp.StandardOutput.ReadToEnd()+pp.StandardError.ReadToEnd(); pp.WaitForExit(); Result("V3385 双开脚本语法", pp.ExitCode==0, "parse exit="+pp.ExitCode+" "+po.Trim()); } catch(Exception pex){ Result("V3385 双开脚本语法", false, pex.Message); }
 			Shot("v3385_apps_dual");
 			// 场景1：没开微信，双击桌面双开 -> 两个登录窗口
 			KillWx();
