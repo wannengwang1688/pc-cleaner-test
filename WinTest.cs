@@ -1683,7 +1683,7 @@ internal static class WinTest
 			Button cancelBtn = pf != null ? FindBtnContains(pf, "取消") : null;
 			Shot("v3375_install_cancel");
 			bool clicked = false;
-			if (cancelBtn != null) { Thread.Sleep(3000); ClickAsync(cancelBtn); clicked = true; }
+			if (cancelBtn != null) { ClickAsync(cancelBtn); clicked = true; }
 			bool gone = WaitFormGone("下载 微信", 60);
 			Thread.Sleep(3000);
 			string bodies; lock (seenDialogBodies) bodies = string.Join("\n", seenDialogBodies.ToArray());
