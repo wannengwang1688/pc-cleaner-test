@@ -1799,7 +1799,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.85") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.86") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
