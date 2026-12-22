@@ -1199,7 +1199,7 @@ internal static class WinTest
 			int startLines = 0;
 			int si = 0; while ((si = batText.IndexOf("start ", si)) >= 0) { startLines++; si += 6; }
 			Log("  V3386 bat内容:\n" + batText);
-			Result("V3386 装到桌面生成bat", File.Exists(bat) && batText.IndexOf(exe) >= 0 && startLines == 2
+			Result("V3386 装到桌面生成bat", File.Exists(bat) && batText.IndexOf(exe) >= 0 && startLines == 4
 				&& batText.IndexOf("Mutex") < 0 && batText.IndexOf("powershell") < 0 && !File.Exists(ps1) && !File.Exists(lnk),
 				"bat=" + File.Exists(bat) + " 含微信路径=" + (batText.IndexOf(exe) >= 0) + " start行数=" + startLines
 				+ " 旧ps1已清=" + !File.Exists(ps1) + " 旧lnk已清=" + !File.Exists(lnk));
