@@ -13,6 +13,7 @@ on:
         default: 'false'
   push:
     branches: [ main ]
+    paths: [ 'WinTest.cs', '.github/workflows/test.yml' ]
 
 jobs:
   test:
@@ -96,21 +97,21 @@ jobs:
           $mc = Get-ChildItem src\*.exe | Where-Object { $_.Name -ne "Updater.exe" -and $_.Name -notlike "Clash*" } | Select-Object -First 1
           if ($mc) { $resArgs += "/resource:$($mc.FullName),MachineCodeTool.exe" }
           New-Item -ItemType Directory -Force release | Out-Null
-          $exe = "release\pc-toolkit-V3.3.84.exe"
+          $exe = "release\pc-toolkit-V3.3.85.exe"
           & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /win32manifest:src\app.manifest /resource:$res1,HEVCVideoExtension.x64.appx /resource:$res2,LinkSwift.user.js /resource:$res3,VideoDownloader.zip @resArgs /out:$exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.Web.Extensions.dll /reference:$ref\System.IO.Compression.dll /reference:$ref\System.IO.Compression.FileSystem.dll $files
           if ($LASTEXITCODE -ne 0) { throw "release build failed" }
-          Compress-Archive -Path $exe -DestinationPath "release\pc-toolkit-V3.3.84.zip" -Force
+          Compress-Archive -Path $exe -DestinationPath "release\pc-toolkit-V3.3.85.zip" -Force
           Get-FileHash $exe -Algorithm SHA256 | Format-List
-          Get-FileHash "release\pc-toolkit-V3.3.84.zip" -Algorithm SHA256 | Format-List
-          # V3.3.84: verify zip entry is ASCII English name and Windows Expand-Archive extracts it
+          Get-FileHash "release\pc-toolkit-V3.3.85.zip" -Algorithm SHA256 | Format-List
+          # V3.3.85: verify zip entry is ASCII English name and Windows Expand-Archive extracts it
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $za = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "release\pc-toolkit-V3.3.84.zip"))
+          $za = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "release\pc-toolkit-V3.3.85.zip"))
           $names = @($za.Entries | ForEach-Object { $_.FullName })
           $za.Dispose()
           Write-Host "zip entries: $($names -join ',')"
-          if ($names.Count -ne 1 -or $names[0] -ne "pc-toolkit-V3.3.84.exe") { throw "zip entry name wrong: $($names -join ',')" }
-          Expand-Archive "release\pc-toolkit-V3.3.84.zip" -DestinationPath release\extract-check -Force
-          $ex = Get-Item "release\extract-check\pc-toolkit-V3.3.84.exe"
+          if ($names.Count -ne 1 -or $names[0] -ne "pc-toolkit-V3.3.85.exe") { throw "zip entry name wrong: $($names -join ',')" }
+          Expand-Archive "release\pc-toolkit-V3.3.85.zip" -DestinationPath release\extract-check -Force
+          $ex = Get-Item "release\extract-check\pc-toolkit-V3.3.85.exe"
           Write-Host "Expand-Archive OK: $($ex.Name) $($ex.Length) bytes"
           if ($ex.Length -lt 1000000) { throw "extracted exe too small" }
           Remove-Item release\extract-check -Recurse -Force
@@ -133,9 +134,26 @@ jobs:
           }
           Write-Host "HEVC/HEIF signature+MinVersion OK (Win10 19045 compatible)"
 
+      - name: Install real WeChat 4.2.1 (official, silent)
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          $url = "https://dldir1v6.qq.com/weixin/Universal/Windows/WeChatWin_4.2.1.exe"
+          Invoke-WebRequest -Uri $url -OutFile WeChatWin_4.2.1.exe
+          Write-Host "installer bytes: $((Get-Item WeChatWin_4.2.1.exe).Length)"
+          $sig = Get-AuthenticodeSignature .\WeChatWin_4.2.1.exe
+          Write-Host "signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid") { throw "WeChat installer signature not valid" }
+          $p = Start-Process .\WeChatWin_4.2.1.exe -ArgumentList '/S' -PassThru -Wait
+          Write-Host "silent install exit: $($p.ExitCode)"
+          Start-Sleep 5
+          $exe = "$env:ProgramFiles\Tencent\Weixin\Weixin.exe"
+          if (-not (Test-Path $exe)) { throw "Weixin.exe not found after install" }
+          Write-Host "Weixin version: $((Get-Item $exe).VersionInfo.FileVersion)"
+
       - name: Run tests on real Windows
         shell: powershell
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           # 试点：托管 runner 的桌面会话可能不完整，WinTest 会把会话状态写进 test.log，跑不起来先看日志再定方案
           # WinTest 自带 8 分钟看门狗（超时强制退出码 2），这里再加 5 分钟步骤超时，双保险，别再烧满 30 分钟
