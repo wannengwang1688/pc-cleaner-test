@@ -8,7 +8,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Probe
         shell: powershell
-        run: .\probe.ps1
+        run: .\probe2.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
