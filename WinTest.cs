@@ -1158,7 +1158,7 @@ internal static class WinTest
 	}
 	private static void V3385WeChatDualRealTest()
 	{
-		string ps1 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "微信双开.ps1");
+		string ps1 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "wechat-dual.ps1");
 		string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "微信双开.lnk");
 		string lnk2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WeChatDual.lnk");
 		string dualLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "wechat-dual.log");
@@ -1195,6 +1195,7 @@ internal static class WinTest
 			string psText = File.Exists(ps1) ? File.ReadAllText(ps1) : "";
 			Result("V3385 装到桌面生成双开", File.Exists(ps1) && File.Exists(lnk) && psText.IndexOf("XWeChat_App_Instance_Identity_Mutex_Name") >= 0,
 				"ps1=" + File.Exists(ps1) + " lnk=" + File.Exists(lnk) + " 含互斥体处理=" + (psText.IndexOf("XWeChat_App_Instance_Identity_Mutex_Name") >= 0));
+			try { Type st = Type.GetTypeFromProgID("WScript.Shell"); object sh = Activator.CreateInstance(st); object scx = st.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[]{ lnk }); Log("  V3385 lnk target=" + scx.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, scx, null) + " args=" + scx.GetType().InvokeMember("Arguments", BindingFlags.GetProperty, null, scx, null)); } catch (Exception lex) { Log("  V3385 lnk readback fail " + lex.Message); }
 			Shot("v3385_apps_dual");
 			// 场景1：没开微信，双击桌面双开 -> 两个登录窗口
 			KillWx();
