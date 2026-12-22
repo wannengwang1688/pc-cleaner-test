@@ -6,6 +6,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -1128,7 +1129,7 @@ internal static class WinTest
 		}
 	}
 
-	// V3.3.85 微信双开真实验：CI 真装官网微信 4.2.1，真点装到桌面，真双击快捷方式数窗口
+	// V3.3.86 微信双开 bat：CI 真装官网微信 4.2.1，真点装到桌面生成 bat，真双击 bat 数窗口
 	private static int WxWinCount()
 	{
 		int n = 0;
@@ -1156,30 +1157,33 @@ internal static class WinTest
 		while (DateTime.Now < end) { if (WxWinCount() >= target) return true; Thread.Sleep(500); }
 		return WxWinCount() >= target;
 	}
-	private static void V3385WeChatDualRealTest()
+	private static void V3386WeChatDualBatTest()
 	{
-		string ps1 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "wechat-dual.ps1");
-		string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "微信双开.lnk");
-		string lnk2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WeChatDual.lnk");
-		string dualLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner", "wechat-dual.log");
+		string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+		string bat = Path.Combine(desktop, "微信双开.bat");
+		string lnk = Path.Combine(desktop, "微信双开.lnk");
+		string appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WangCleaner");
+		string ps1 = Path.Combine(appDir, "wechat-dual.ps1");
 		try
 		{
 			string exe = MainForm.FindWeChatExe();
 			string ver = exe != null && File.Exists(exe) ? System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion : "无";
-			Result("V3385 真微信已安装", exe != null && File.Exists(exe), "exe=" + exe + " 版本=" + ver);
+			Result("V3386 真微信已安装", exe != null && File.Exists(exe), "exe=" + exe + " 版本=" + ver);
 			if (exe == null) return;
 			KillWx();
-			// 真点应用安装页的微信双开「装到桌面」
+			// 种下 V3.3.85 旧双开残留，验证生成 bat 时一并清掉
+			Directory.CreateDirectory(appDir);
+			File.WriteAllText(ps1, "old mutex script");
+			File.WriteAllText(lnk, "old shortcut placeholder");
 			InvokeOnUI(delegate { Button nav = FindButton(form, "  应用安装"); if (nav != null) nav.PerformClick(); });
 			Form appsForm = WaitForm("应用安装", 15);
 			Thread.Sleep(1500);
 			Button dualBtn = null;
 			InvokeOnUI(delegate {
-				// 装到桌面按钮可能有多个（油猴等），按卡片标题就近找：找所有装到桌面，取离微信双开标签最近的
 				Control host = appsForm != null ? (Control)appsForm : form;
 				var labels = FindAll(host, c => c is Label && c.Text != null && c.Text.IndexOf("微信双开") >= 0, new List<Control>());
 				var btns = FindAll(host, c => c is Button && ((Button)c).Text == "装到桌面", new List<Control>());
-				Log("  V3385 微信双开标签数=" + labels.Count + " 装到桌面按钮数=" + btns.Count);
+				Log("  V3386 微信双开标签数=" + labels.Count + " 装到桌面按钮数=" + btns.Count);
 				if (labels.Count > 0 && btns.Count > 0)
 				{
 					Point lp = labels[0].PointToScreen(Point.Empty);
@@ -1191,42 +1195,44 @@ internal static class WinTest
 			if (dualBtn != null) ClickAsync(dualBtn);
 			Thread.Sleep(4000);
 			CloseExternalViewers();
-			if (!File.Exists(lnk) && File.Exists(lnk2)) lnk = lnk2;
-			string psText = File.Exists(ps1) ? File.ReadAllText(ps1) : "";
-			Result("V3385 装到桌面生成双开", File.Exists(ps1) && File.Exists(lnk) && psText.IndexOf("XWeChat_App_Instance_Identity_Mutex_Name") >= 0,
-				"ps1=" + File.Exists(ps1) + " lnk=" + File.Exists(lnk) + " 含互斥体处理=" + (psText.IndexOf("XWeChat_App_Instance_Identity_Mutex_Name") >= 0));
-			try { Type st = Type.GetTypeFromProgID("WScript.Shell"); object sh = Activator.CreateInstance(st); object scx = st.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[]{ lnk }); Log("  V3385 lnk target=" + scx.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, scx, null) + " args=" + scx.GetType().InvokeMember("Arguments", BindingFlags.GetProperty, null, scx, null)); } catch (Exception lex) { Log("  V3385 lnk readback fail " + lex.Message); }
-			try { var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('" + ps1 + "',[ref]$null,[ref]$e); if($e){$e|ForEach-Object{$_.Message}; exit 1}\""); psi.UseShellExecute=false; psi.RedirectStandardOutput=true; psi.RedirectStandardError=true; var pp=System.Diagnostics.Process.Start(psi); string po=pp.StandardOutput.ReadToEnd()+pp.StandardError.ReadToEnd(); pp.WaitForExit(); Result("V3385 双开脚本语法", pp.ExitCode==0, "parse exit="+pp.ExitCode+" "+po.Trim()); } catch(Exception pex){ Result("V3385 双开脚本语法", false, pex.Message); }
-			Shot("v3385_apps_dual");
-			// 场景1：没开微信，双击桌面双开 -> 两个登录窗口
+			string batText = File.Exists(bat) ? File.ReadAllText(bat, Encoding.GetEncoding(936)) : "";
+			int startLines = 0;
+			foreach (string line in batText.Split('\n')) if (line.Trim().StartsWith("start ")) startLines++;
+			Log("  V3386 bat内容:\n" + batText);
+			Result("V3386 装到桌面生成bat", File.Exists(bat) && batText.IndexOf(exe) >= 0 && startLines == 2
+				&& batText.IndexOf("Mutex") < 0 && batText.IndexOf("powershell") < 0 && !File.Exists(ps1) && !File.Exists(lnk),
+				"bat=" + File.Exists(bat) + " 含微信路径=" + (batText.IndexOf(exe) >= 0) + " start行数=" + startLines
+				+ " 旧ps1已清=" + !File.Exists(ps1) + " 旧lnk已清=" + !File.Exists(lnk));
+			Shot("v3386_apps_dual");
+			// 场景1（发布门槛）：没开微信，真双击 bat -> 两个登录窗口
 			KillWx();
-			System.Diagnostics.Process.Start(lnk);
+			System.Diagnostics.Process.Start(bat);
 			bool ok1 = WaitWxCount(2, 60);
-			Shot("v3385_dual_from_zero");
-			Result("V3385 双开-没开时出两个", ok1, "窗口数=" + WxWinCount() + " pids=" + WxPids());
-			// 场景2：已开一个（Ye 场景），双击双开 -> 再多一个
+			Shot("v3386_dual_from_zero");
+			Result("V3386 双开bat-没开时出两个", ok1, "窗口数=" + WxWinCount() + " pids=" + WxPids());
+			// 场景2：已开一个时双击 bat，实测记录如实报（不关互斥体补）
 			KillWx();
 			System.Diagnostics.Process.Start(exe);
 			bool one = WaitWxCount(1, 60);
 			Thread.Sleep(5000);
 			int before = WxWinCount();
-			System.Diagnostics.Process.Start(lnk);
-			bool ok2 = WaitWxCount(before + 1, 60);
-			Shot("v3385_dual_from_one");
-			Result("V3385 双开-已开一个再多一个", one && before == 1 && ok2,
-				"双击前窗口=" + before + " 双击后窗口=" + WxWinCount() + " pids=" + WxPids());
-			if (File.Exists(dualLog)) Log("  双开日志:\n" + File.ReadAllText(dualLog));
+			System.Diagnostics.Process.Start(bat);
+			Thread.Sleep(15000);
+			int after = WxWinCount();
+			Shot("v3386_dual_from_one");
+			Log("  V3386 已开一个实测: one=" + one + " 双击前窗口=" + before + " 双击后窗口=" + after + " pids=" + WxPids());
+			Result("V3386 双开bat-已开一个实测记录", one && before == 1,
+				"双击前窗口=" + before + " 双击后窗口=" + after + " pids=" + WxPids() + "（bat方法不做额外手段，结果如实记录）");
 		}
-		catch (Exception ex) { Result("V3385 微信双开真实验", false, ex.ToString()); }
+		catch (Exception ex) { Result("V3386 微信双开bat真实验", false, ex.ToString()); }
 		finally
 		{
 			KillWx();
-			try { File.Delete(ps1); } catch { }
+			try { File.Delete(bat); } catch { }
 			try { File.Delete(lnk); } catch { }
-			try { File.Delete(lnk2); } catch { }
-			try { File.Delete(dualLog); } catch { }
-			Result("V3385 双开测试痕迹清理", !File.Exists(ps1) && !File.Exists(lnk) && WxWinCount() == 0,
-				"脚本/快捷方式已删 微信进程已关 窗口数=" + WxWinCount());
+			try { File.Delete(ps1); } catch { }
+			Result("V3386 双开测试痕迹清理", !File.Exists(bat) && !File.Exists(lnk) && !File.Exists(ps1) && WxWinCount() == 0,
+				"bat/旧残留已删 微信进程已关 窗口数=" + WxWinCount());
 		}
 	}
 
@@ -1727,7 +1733,7 @@ internal static class WinTest
 				"官网直链数=" + dict.Count + " 微信=" + (hasWx ? wx : "无"));
 		}
 		catch (Exception ex) { Result("V3375 官网直链表", false, ex.Message); }
-		// 4 微信双开真实验见 V3385WeChatDualRealTest（真装微信真双击，不再模拟假微信）
+		// 4 微信双开真实验见 V3386WeChatDualBatTest（真装微信真双击 bat）
 
 	}
 	// ===== V3.3.76 官网下载专项真点击（装机助手五分支去 winget/商店）=====
@@ -2244,7 +2250,7 @@ internal static class WinTest
 		V3383WeChatFindTest();
 		V3383LatestResolverTest();
 		V3384DetectTest();
-		V3385WeChatDualRealTest();
+		V3386WeChatDualBatTest();
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
