@@ -57,21 +57,13 @@ jobs:
           $ref = "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
           Write-Host "ref: $ref"
           $files = Get-ChildItem src\WangCleaner\*.cs, src\Properties\AssemblyInfo.cs, WinTest.cs | ForEach-Object { $_.FullName }
-          $res1 = "src\Microsoft.HEVCVideoExtension_x64.appx"
           $res2 = "src\LinkSwift-v1.1.3.user.js"
           $res3 = "src\VideoDownloader.zip"
           $resArgs = @()
           if (Test-Path "src\VentoyLocalAccount.zip") { $resArgs += "/resource:src\VentoyLocalAccount.zip,VentoyLocalAccount.zip" }
           if (Test-Path "src\NicDriversWired.zip") { $resArgs += "/resource:src\NicDriversWired.zip,NicDriversWired.zip" }
-          if (Test-Path "src\Clash.Verge_2.6.0_x64-setup.exe") { $resArgs += "/resource:src\Clash.Verge_2.6.0_x64-setup.exe,ClashVergeSetup.exe" }
           if (Test-Path "src\Updater.exe") { $resArgs += "/resource:src\Updater.exe,Updater.exe" }
-          if (Test-Path "src\Microsoft.HEVCVideoExtension_x86.appx") { $resArgs += "/resource:src\Microsoft.HEVCVideoExtension_x86.appx,HEVCVideoExtension.x86.appx" }
-          if (Test-Path "src\Microsoft.HEIFImageExtension_x64.appx") { $resArgs += "/resource:src\Microsoft.HEIFImageExtension_x64.appx,HEIFImageExtension.x64.appx" }
-          if (Test-Path "src\Microsoft.HEIFImageExtension_x86.appx") { $resArgs += "/resource:src\Microsoft.HEIFImageExtension_x86.appx,HEIFImageExtension.x86.appx" }
-          $mc = Get-ChildItem src\*.exe | Where-Object { $_.Name -ne "Updater.exe" -and $_.Name -notlike "Clash*" } | Select-Object -First 1
-          if ($mc) { $resArgs += "/resource:$($mc.FullName),MachineCodeTool.exe" }
-          Write-Host "MachineCodeTool: $($mc.FullName)"
-          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /main:WangCleaner.WinTest /win32manifest:src\app.manifest /resource:$res1,HEVCVideoExtension.x64.appx /resource:$res2,LinkSwift.user.js /resource:$res3,VideoDownloader.zip @resArgs /out:WinTest.exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.Web.Extensions.dll /reference:$ref\System.IO.Compression.dll /reference:$ref\System.IO.Compression.FileSystem.dll $files
+          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /main:WangCleaner.WinTest /win32manifest:src\app.manifest /resource:$res2,LinkSwift.user.js /resource:$res3,VideoDownloader.zip @resArgs /out:WinTest.exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.ServiceProcess.dll /reference:$ref\System.Web.Extensions.dll /reference:$ref\System.IO.Compression.dll /reference:$ref\System.IO.Compression.FileSystem.dll $files
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
           Write-Host "Built: $((Get-Item WinTest.exe).Length) bytes"
 
@@ -83,22 +75,15 @@ jobs:
           $csc = Join-Path $sdk.FullName "Roslyn\bincore\csc.dll"
           $ref = "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
           $files = Get-ChildItem src\WangCleaner\*.cs, src\Properties\AssemblyInfo.cs | ForEach-Object { $_.FullName }
-          $res1 = "src\Microsoft.HEVCVideoExtension_x64.appx"
           $res2 = "src\LinkSwift-v1.1.3.user.js"
           $res3 = "src\VideoDownloader.zip"
           $resArgs = @()
           if (Test-Path "src\VentoyLocalAccount.zip") { $resArgs += "/resource:src\VentoyLocalAccount.zip,VentoyLocalAccount.zip" }
           if (Test-Path "src\NicDriversWired.zip") { $resArgs += "/resource:src\NicDriversWired.zip,NicDriversWired.zip" }
-          if (Test-Path "src\Clash.Verge_2.6.0_x64-setup.exe") { $resArgs += "/resource:src\Clash.Verge_2.6.0_x64-setup.exe,ClashVergeSetup.exe" }
           if (Test-Path "src\Updater.exe") { $resArgs += "/resource:src\Updater.exe,Updater.exe" }
-          if (Test-Path "src\Microsoft.HEVCVideoExtension_x86.appx") { $resArgs += "/resource:src\Microsoft.HEVCVideoExtension_x86.appx,HEVCVideoExtension.x86.appx" }
-          if (Test-Path "src\Microsoft.HEIFImageExtension_x64.appx") { $resArgs += "/resource:src\Microsoft.HEIFImageExtension_x64.appx,HEIFImageExtension.x64.appx" }
-          if (Test-Path "src\Microsoft.HEIFImageExtension_x86.appx") { $resArgs += "/resource:src\Microsoft.HEIFImageExtension_x86.appx,HEIFImageExtension.x86.appx" }
-          $mc = Get-ChildItem src\*.exe | Where-Object { $_.Name -ne "Updater.exe" -and $_.Name -notlike "Clash*" } | Select-Object -First 1
-          if ($mc) { $resArgs += "/resource:$($mc.FullName),MachineCodeTool.exe" }
           New-Item -ItemType Directory -Force release | Out-Null
           $exe = "release\pc-toolkit-V3.3.86.exe"
-          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /win32manifest:src\app.manifest /resource:$res1,HEVCVideoExtension.x64.appx /resource:$res2,LinkSwift.user.js /resource:$res3,VideoDownloader.zip @resArgs /out:$exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.Web.Extensions.dll /reference:$ref\System.IO.Compression.dll /reference:$ref\System.IO.Compression.FileSystem.dll $files
+          & dotnet $csc /nologo /target:winexe /platform:anycpu /optimize /langversion:latest /win32manifest:src\app.manifest /resource:$res2,LinkSwift.user.js /resource:$res3,VideoDownloader.zip @resArgs /out:$exe /reference:$ref\mscorlib.dll /reference:$ref\System.dll /reference:$ref\System.Core.dll /reference:$ref\System.Drawing.dll /reference:$ref\System.Windows.Forms.dll /reference:$ref\System.Management.dll /reference:$ref\System.ServiceProcess.dll /reference:$ref\System.Web.Extensions.dll /reference:$ref\System.IO.Compression.dll /reference:$ref\System.IO.Compression.FileSystem.dll $files
           if ($LASTEXITCODE -ne 0) { throw "release build failed" }
           Compress-Archive -Path $exe -DestinationPath "release\pc-toolkit-V3.3.86.zip" -Force
           Get-FileHash $exe -Algorithm SHA256 | Format-List
@@ -116,11 +101,15 @@ jobs:
           if ($ex.Length -lt 1000000) { throw "extracted exe too small" }
           Remove-Item release\extract-check -Recurse -Force
           Get-ChildItem release | Select-Object Name, Length
+          Write-Host "RELEASE_EXE_BYTES=$((Get-Item $exe).Length)"
+          Write-Host "RELEASE_ZIP_BYTES=$((Get-Item 'release\pc-toolkit-V3.3.86.zip').Length)"
 
       - name: Verify HEVC/HEIF package signature and MinVersion
         shell: powershell
         run: |
-          foreach ($f in @("src\Microsoft.HEVCVideoExtension_x64.appx","src\Microsoft.HEVCVideoExtension_x86.appx","src\Microsoft.HEIFImageExtension_x64.appx","src\Microsoft.HEIFImageExtension_x86.appx")) {
+          $appxFiles = @("src\Microsoft.HEVCVideoExtension_x64.appx","src\Microsoft.HEVCVideoExtension_x86.appx","src\Microsoft.HEIFImageExtension_x64.appx","src\Microsoft.HEIFImageExtension_x86.appx") | Where-Object { Test-Path $_ }
+          if ($appxFiles.Count -eq 0) { Write-Host "HEVC/HEIF appx not in source zip (component-externalized); signature/MinVersion verified in WinTest via component download, skipped here" }
+          foreach ($f in $appxFiles) {
             $sig = Get-AuthenticodeSignature $f
             Write-Host "$f signature=$($sig.Status) signer=$($sig.SignerCertificate.Subject)"
             if ($sig.Status -ne "Valid") { throw "signature not valid: $f $($sig.Status)" }
@@ -132,7 +121,7 @@ jobs:
             Write-Host "$f MinBuild=$min"
             if ($min -gt 19045) { throw "MinVersion $min > 19045 Win10 incompatible: $f" }
           }
-          Write-Host "HEVC/HEIF signature+MinVersion OK (Win10 19045 compatible)"
+          if ($appxFiles.Count -gt 0) { Write-Host "HEVC/HEIF signature+MinVersion OK (Win10 19045 compatible)" }
 
       - name: Install real WeChat 4.2.1 (official, silent)
         shell: powershell
