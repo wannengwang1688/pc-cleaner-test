@@ -661,6 +661,12 @@ internal static class WinTest
 			return;
 		}
 		if (page != null) ClickNav(page);
+		// 等上一个工具箱后台任务真结束再点（busy 守卫会拒绝连点，误判 FAIL）
+		try {
+			var busyF = typeof(MainForm).GetField("toolboxBusyCount", BindingFlags.NonPublic | BindingFlags.Static);
+			DateTime bw = DateTime.Now;
+			while (busyF != null && (int)busyF.GetValue(null) > 0 && (DateTime.Now - bw).TotalSeconds < 90) Thread.Sleep(500);
+		} catch { }
 		if (btnPart == "系统信息导出") { notepadVerified = false; notepadVerifyDetail = "记事本未出现"; }
 		string before = AllText();
 		Button b = FindBtnContains(form, btnPart);
