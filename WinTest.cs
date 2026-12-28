@@ -2151,8 +2151,8 @@ internal static class WinTest
 			{
 				bool tbOk = false; string tbDetail = "";
 				InvokeOnUI(delegate {
-					FlowLayoutPanel flow = null;
-					foreach (Control c in AllVisibleControls()) { FlowLayoutPanel f = c as FlowLayoutPanel; if (f != null && f.AutoScroll && f.Width > 700) flow = f; }
+					Panel flow = null;
+					foreach (Control c in AllVisibleControls()) { Panel f = c as Panel; if (f != null && f.AutoScroll && f.Width > 700 && f.Controls.Count >= 25) flow = f; }
 					if (flow == null) tbDetail = "工具箱流式卡片区没找到";
 					else {
 						bool hscroll = flow.HorizontalScroll.Visible;
