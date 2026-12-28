@@ -2059,6 +2059,22 @@ internal static class WinTest
 			homeOk = big == 4 && logH >= 180 && contact && !scanVisible;
 		});
 		Result("V3379 清理首页四按钮+大日志+联系方式", homeOk, homeDetail);
+		// 大白话日志+顶部静态体检：日志不许刷原始 PowerShell 错误，体检标签不许被按钮压住
+		bool plainOk = false; string plainDetail = "";
+		InvokeOnUI(delegate {
+			string logText = "";
+			foreach (Control c in FindAll(form, x => x is RichTextBox, new List<Control>())) logText += ((RichTextBox)c).Text;
+			bool raw = logText.IndexOf("FullyQualifiedErrorId") >= 0 || logText.IndexOf("Add-MpPreference") >= 0 || logText.IndexOf("CategoryInfo") >= 0;
+			Label hl = null; Button hb = null;
+			foreach (Control c in FindAll(form, x => x.Visible, new List<Control>())) {
+				Label l = c as Label; if (l != null && l.Text != null && l.Text.IndexOf("体检") >= 0 && l.Width > 400) hl = l;
+				Button b = c as Button; if (b != null && b.Text != null && b.Text.IndexOf("一键装好") >= 0) hb = b;
+			}
+			bool overlap = hl != null && hb != null && hl.Bounds.IntersectsWith(hb.Bounds);
+			plainDetail = "原始PS错误=" + raw + " 体检标签=" + (hl == null ? "无" : hl.Bounds.ToString()) + " 按钮=" + (hb == null ? "无" : hb.Bounds.ToString()) + " 重叠=" + overlap;
+			plainOk = !raw && hl != null && !overlap;
+		});
+		Result("大白话日志+体检不截断", plainOk, plainDetail);
 		foreach (string[] pg in pages)
 		{
 			if (pg[1] == "clean") ClickBig("缓存和临时文件");
@@ -2131,6 +2147,21 @@ internal static class WinTest
 					}
 				}
 			});
+			if (pg[1] == "toolbox")
+			{
+				bool tbOk = false; string tbDetail = "";
+				InvokeOnUI(delegate {
+					FlowLayoutPanel flow = null;
+					foreach (Control c in AllVisibleControls()) { FlowLayoutPanel f = c as FlowLayoutPanel; if (f != null && f.AutoScroll && f.Width > 700) flow = f; }
+					if (flow == null) tbDetail = "工具箱流式卡片区没找到";
+					else {
+						bool hscroll = flow.HorizontalScroll.Visible;
+						tbDetail = "卡片区=" + flow.Bounds + " 卡片数=" + flow.Controls.Count + " 横滚可见=" + hscroll;
+						tbOk = !hscroll && flow.Controls.Count >= 25;
+					}
+				});
+				Result("工具箱无横滚大卡片", tbOk, tbDetail);
+			}
 			Result("V3379 布局-" + pg[0], bad.Count == 0,
 				bad.Count == 0 ? "无超出父容器控件" + (memDetail.Length>0 ? " | " + memDetail : "")
 				: string.Join(" ; ", bad.ToArray()));
