@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -1742,7 +1742,7 @@ internal static class WinTest
 		// 行名 -> 安装按钮文字（按同一行 Y 坐标配对）
 		var map = new Dictionary<string,string>();
 		InvokeOnUI(delegate {
-			var btns = FindAll(af, c => c is Button && (((Button)c).Text == "安装" || ((Button)c).Text == "打开官网" || ((Button)c).Text == "已安装" || ((Button)c).Text == "取消安装"), new List<Control>());
+			var btns = FindAll(af, c => c is Button && (((Button)c).Text == "安装" || ((Button)c).Text == "打开官网" || ((Button)c).Text == "打开作者原贴" || ((Button)c).Text == "打开蓝奏云（第三方）" || ((Button)c).Text == "已安装" || ((Button)c).Text == "取消安装"), new List<Control>());
 			var labels = FindAll(af, c => c is Label && c.Width == 150, new List<Control>());
 			foreach (Control lb in labels)
 			{
@@ -1908,7 +1908,7 @@ internal static class WinTest
 					bool isDl = Array.IndexOf(downloadNames, kv.Key) >= 0;
 					bool isSite = Array.IndexOf(openSiteNames, kv.Key) >= 0;
 					if (isDl) { checkedDl++; if (kv.Value != "安装" && kv.Value != "已安装") bad.Add(kv.Key + "应为安装/已安装实为" + kv.Value); }
-					if (isSite) { checkedSite++; if (kv.Value != "打开官网" && kv.Value != "已安装") bad.Add(kv.Key + "应为打开官网/已安装实为" + kv.Value); }
+					if (isSite) { checkedSite++; if (kv.Value != "打开官网" && kv.Value != "打开作者原贴" && kv.Value != "打开蓝奏云（第三方）" && kv.Value != "已安装") bad.Add(kv.Key + "应为打开官网/已安装实为" + kv.Value); }
 				}
 				string rowDesc = "";
 				foreach (var kv in rows) rowDesc += kv.Key + ":" + kv.Value + " ";
