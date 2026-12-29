@@ -2071,8 +2071,11 @@ internal static class WinTest
 				Button b = c as Button; if (b != null && b.Text != null && b.Text.IndexOf("一键装好") >= 0) hb = b;
 			}
 			bool overlap = hl != null && hb != null && hl.Bounds.IntersectsWith(hb.Bounds);
-			plainDetail = "原始PS错误=" + raw + " 体检标签=" + (hl == null ? "无" : hl.Bounds.ToString()) + " 按钮=" + (hb == null ? "无" : hb.Bounds.ToString()) + " 重叠=" + overlap;
-			plainOk = !raw && hl != null && !overlap;
+			// 真截断判定：实测文字宽必须放进标签宽（旧断言只看控件框，Ye真机截断没抓到）
+			int textW = hl == null ? 99999 : TextRenderer.MeasureText(hl.Text, hl.Font).Width;
+			bool fits = hl != null && textW <= hl.Width && (hb == null || hl.Right <= hb.Left);
+			plainDetail = "原始PS错误=" + raw + " 体检文字=[" + (hl == null ? "无" : hl.Text) + "] 文字宽=" + textW + " 标签宽=" + (hl == null ? 0 : hl.Width) + " 放得下=" + fits + " 重叠=" + overlap;
+			plainOk = !raw && hl != null && !overlap && fits;
 		});
 		Result("大白话日志+体检不截断", plainOk, plainDetail);
 		foreach (string[] pg in pages)
