@@ -2155,12 +2155,12 @@ internal static class WinTest
 				bool tbOk = false; string tbDetail = "";
 				InvokeOnUI(delegate {
 					Panel flow = null;
-					foreach (Control c in AllVisibleControls()) { Panel f = c as Panel; if (f != null && f.AutoScroll && f.Width > 700 && f.Controls.Count >= 25) flow = f; }
+					foreach (Control c in AllVisibleControls()) { Panel f = c as Panel; if (f != null && f.AutoScroll && f.Width > 700 && f.Controls.Count >= 24) flow = f; }
 					if (flow == null) tbDetail = "工具箱流式卡片区没找到";
 					else {
 						bool hscroll = flow.HorizontalScroll.Visible;
 						tbDetail = "卡片区=" + flow.Bounds + " 卡片数=" + flow.Controls.Count + " 横滚可见=" + hscroll;
-						tbOk = !hscroll && flow.Controls.Count >= 25;
+						tbOk = !hscroll && flow.Controls.Count == 24;
 					}
 				});
 				Result("工具箱无横滚大卡片", tbOk, tbDetail);
@@ -2272,9 +2272,12 @@ internal static class WinTest
 			Thread.Sleep(1000);
 			Result("隐私与广告优化", tf != null, "窗口=" + (tf != null ? tf.Text : "没打开") + " 按钮数=" + btnCount);
 		}
-		// 一键装机向导：打开、验五步按钮、点第5步系统优化再关、关向导（不真装软件）
+		// 一键装机向导：只留顶部入口，工具箱/应用安装不许再有重复入口；点顶部打开验五步
 		ClickNav("工具箱");
-		Button wiz = FindBtnContains(form, "一键装机向导");
+		bool dupEntry = FindBtnContains(form, "一键装机向导") != null;
+		ClickNav("应用安装"); Thread.Sleep(800);
+		dupEntry = dupEntry || FindBtnContains(form, "新手装机") != null;
+		Button wiz = FindBtnContains(form, "新电脑一键装好 →");
 		if (wiz == null) Result("一键装机向导", false, "按钮没找到");
 		else
 		{
@@ -2286,7 +2289,7 @@ internal static class WinTest
 			bool ok = wf != null && wbtns.Count >= 5;
 			if (wf != null) InvokeOnUI(delegate { wf.Close(); });
 			Thread.Sleep(1000);
-			Result("一键装机向导", ok, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
+			Result("一键装机向导(顶部单入口)", ok && !dupEntry, "窗口=" + (wf != null) + " 按钮数=" + wbtns.Count);
 		}
 		V3383UpdatePromptTest();
 		V3383DownloadTest();
