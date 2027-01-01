@@ -1603,6 +1603,99 @@ internal static class WinTest
 		}
 	}
 
+	private static void LenoMusicTest()
+	{
+		Step("LenoMusic应用卡真点安装启动托盘卸载专项");
+		try
+		{
+			// 1 应用页搜索找到卡片（真输入搜索词）
+			ClickNav("应用安装"); Thread.Sleep(800);
+			InvokeOnUI(delegate {
+				var f = typeof(MainForm).GetField("appsSearch", BindingFlags.NonPublic | BindingFlags.Instance);
+				TextBox tb = f != null ? f.GetValue(form) as TextBox : null;
+				if (tb != null) tb.Text = "LenoMusic";
+			});
+			Thread.Sleep(1200);
+			Button installBtn = null; bool cardFound = false;
+			InvokeOnUI(delegate {
+				foreach (Control c in FindAll(form, x => x is Label && ((Label)x).Text == "LenoMusic", new List<Control>())) cardFound = true;
+				foreach (Control c in FindAll(form, x => x is Button && ((Button)x).Text == "一键安装", new List<Control>())) installBtn = (Button)c;
+			});
+			Shot("leno_card");
+			Result("LenoMusic卡片搜索", cardFound && installBtn != null, "卡片=" + cardFound + " 一键安装按钮=" + (installBtn != null));
+			if (installBtn == null) return;
+			// 2 真点一键安装：分片下载+哈希校验+安装+回查
+			lock (seenDialogBodies) seenDialogBodies.Clear();
+			string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\LenoMusic\LenoMusic.exe");
+			ClickAsync(installBtn);
+			DateTime start = DateTime.Now; bool installed = false;
+			while ((DateTime.Now - start).TotalSeconds < 300)
+			{
+				Thread.Sleep(2000);
+				if (File.Exists(exe)) { string v; if (MainForm.DetectApp("LenoMusic", out v)) { installed = true; break; } }
+			}
+			WaitSettled(30);
+			string bodies; lock (seenDialogBodies) bodies = string.Join(" | ", seenDialogBodies.ToArray());
+			string hash = "";
+			if (File.Exists(exe)) using (var sha = System.Security.Cryptography.SHA256.Create()) using (var fs = File.OpenRead(exe)) hash = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+			Result("LenoMusic分片下载真装回查", installed && hash == "e6a252f22bb4563c11f420d88d1e0bee5619242ae6054aa0e30536f8e41be57e",
+				"DetectApp=" + installed + " exe哈希对固定版=" + (hash == "e6a252f22bb4563c11f420d88d1e0bee5619242ae6054aa0e30536f8e41be57e") + " 用时" + (int)(DateTime.Now - start).TotalSeconds + "s 弹窗=[" + bodies.Replace("\r", " ").Replace("\n", " ") + "]");
+			// 3 预置设置+快捷方式+卸载项
+			string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"LenoMusicDl\settings.json");
+			string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
+			bool preset = settings.IndexOf("\"verifyTls\": true") >= 0 && settings.IndexOf("\"closeToTray\": true") >= 0;
+			bool shortcuts = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "LenoMusic.lnk"));
+			bool unreg = false;
+			using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LenoMusic")) unreg = k != null && (k.GetValue("DisplayName") as string) == "LenoMusic";
+			Result("LenoMusic预置与入口", preset && shortcuts && unreg, "verifyTls+托盘预置=" + preset + " 桌面快捷方式=" + shortcuts + " 卸载项=" + unreg + " settings=" + settings.Replace("\n", " "));
+			if (!installed) return;
+			// 4 真启动出现窗口
+			System.Diagnostics.Process lp = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+			bool launched = false; string winTitle = ""; IntPtr winHwnd = IntPtr.Zero;
+			for (int i = 0; i < 60 && !launched; i++)
+			{
+				Thread.Sleep(1000);
+				foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("LenoMusic"))
+					try { q.Refresh(); if (q.MainWindowHandle != IntPtr.Zero && q.MainWindowTitle.Length > 0) { launched = true; winTitle = q.MainWindowTitle; winHwnd = q.MainWindowHandle; } } catch { }
+			}
+			Thread.Sleep(3000);
+			Shot("leno_launched");
+			Result("LenoMusic启动窗口", launched, "窗口标题=[" + winTitle + "]");
+			// 5 关窗口收托盘后台（Ye 定音乐软件可后台）：进程仍在
+			bool trayAlive = false;
+			if (launched && winHwnd != IntPtr.Zero)
+			{
+				PostMessage(winHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+				Thread.Sleep(4000);
+				trayAlive = System.Diagnostics.Process.GetProcessesByName("LenoMusic").Length > 0;
+				Shot("leno_tray");
+			}
+			Result("LenoMusic关窗口收托盘", trayAlive, "关窗后进程仍在=" + trayAlive);
+			// 6 卸载：跑卸载脚本，程序/快捷方式/卸载项清掉，设置保留
+			string bat = Path.Combine(Path.GetDirectoryName(exe), "uninstall.bat");
+			if (File.Exists(bat)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(bat) { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden });
+			DateTime ustart = DateTime.Now;
+			while ((DateTime.Now - ustart).TotalSeconds < 60 && Directory.Exists(Path.GetDirectoryName(exe))) Thread.Sleep(1000);
+			Thread.Sleep(2000);
+			bool dirGone = !Directory.Exists(Path.GetDirectoryName(exe));
+			bool lnkGone = !File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "LenoMusic.lnk"));
+			bool regGone = true;
+			using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LenoMusic")) regGone = k == null;
+			bool procGone = System.Diagnostics.Process.GetProcessesByName("LenoMusic").Length == 0;
+			bool settingsKept = File.Exists(settingsPath);
+			MainForm.ClearDetectCache(); string vv; bool detectAfter = MainForm.DetectApp("LenoMusic", out vv);
+			Result("LenoMusic卸载残留", dirGone && lnkGone && regGone && procGone && settingsKept && !detectAfter,
+				"程序目录删=" + dirGone + " 快捷方式删=" + lnkGone + " 卸载项删=" + regGone + " 进程停=" + procGone + " 设置保留=" + settingsKept + " 卸载后检测未装=" + !detectAfter);
+			// 清搜索词，免得影响后续布局审计
+			InvokeOnUI(delegate {
+				var f = typeof(MainForm).GetField("appsSearch", BindingFlags.NonPublic | BindingFlags.Instance);
+				TextBox tb = f != null ? f.GetValue(form) as TextBox : null;
+				if (tb != null) tb.Text = "";
+			});
+			Thread.Sleep(800);
+		}
+		catch (Exception ex) { Result("LenoMusic专项", false, ex.ToString()); }
+	}
 	private static void ClashEmbeddedTest()
 	{
 		Step("Clash组件分片下载真装专项");
@@ -1806,7 +1899,7 @@ internal static class WinTest
 			var dict = (Dictionary<string,string>)f.GetValue(null);
 			bool linksOk = dict.Count >= 22;
 			foreach (var kv in dict) if (kv.Value.IndexOf("winget", StringComparison.OrdinalIgnoreCase) >= 0 || kv.Value.IndexOf("microsoft.com/store", StringComparison.OrdinalIgnoreCase) >= 0) linksOk = false;
-			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.89") >= 0 && noWingetCode && linksOk,
+			Result("V3376 版本与winget代码封死", title.IndexOf("V3.3.90") >= 0 && noWingetCode && linksOk,
 				"标题=[" + title + "] winget方法/表已删=" + noWingetCode + " 官网直链数=" + dict.Count + " 直链无winget/商店=" + linksOk);
 		}
 		catch (Exception ex) { Result("V3376 版本与winget代码封死", false, ex.Message); }
@@ -2300,6 +2393,7 @@ internal static class WinTest
 		MediaConvertTest();
 		V3382CrashIsolationTest();
 		ClashEmbeddedTest();
+		LenoMusicTest();
 		VcVentoyTest();
 		CancelTest();
 		V3376Test();
