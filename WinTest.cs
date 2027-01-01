@@ -1650,7 +1650,7 @@ internal static class WinTest
 			// 3 预置设置+快捷方式+卸载项
 			string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"LenoMusicDl\settings.json");
 			string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
-			bool preset = settings.IndexOf("\"verifyTls\": true") >= 0 && settings.IndexOf("\"closeToTray\": true") >= 0;
+			bool preset = settings.IndexOf("\"verifyTls\": true") >= 0 && settings.IndexOf("\"closeToTray\": true") >= 0 && settings.IndexOf("Music") >= 0;
 			bool shortcuts = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "LenoMusic.lnk"));
 			bool unreg = false;
 			using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LenoMusic")) unreg = k != null && (k.GetValue("DisplayName") as string) == "LenoMusic";
