@@ -1609,17 +1609,24 @@ internal static class WinTest
 		try
 		{
 			// 1 应用页搜索找到卡片（真输入搜索词）
+			foreach (System.Diagnostics.Process q in System.Diagnostics.Process.GetProcessesByName("SystemSettings")) try { q.Kill(); } catch { }
 			ClickNav("应用安装"); Thread.Sleep(800);
 			InvokeOnUI(delegate {
+				var cf = typeof(MainForm).GetField("appsCategory", BindingFlags.NonPublic | BindingFlags.Instance);
+				if (cf != null) cf.SetValue(form, "全部");
 				var f = typeof(MainForm).GetField("appsSearch", BindingFlags.NonPublic | BindingFlags.Instance);
 				TextBox tb = f != null ? f.GetValue(form) as TextBox : null;
-				if (tb != null) tb.Text = "LenoMusic";
+				if (tb != null) { tb.Text = ""; tb.Text = "LenoMusic"; }
 			});
-			Thread.Sleep(1200);
+			Thread.Sleep(1500);
 			Button installBtn = null; bool cardFound = false;
 			InvokeOnUI(delegate {
-				foreach (Control c in FindAll(form, x => x is Label && ((Label)x).Text == "LenoMusic", new List<Control>())) cardFound = true;
-				foreach (Control c in FindAll(form, x => x is Button && ((Button)x).Text == "一键安装", new List<Control>())) installBtn = (Button)c;
+				// 应用页面板被托管进弹窗大框，不在主窗控件树里，须枚举全部打开的窗
+				foreach (Form of in Application.OpenForms)
+				{
+					foreach (Control c in FindAll(of, x => x is Label && ((Label)x).Text == "LenoMusic", new List<Control>())) cardFound = true;
+					foreach (Control c in FindAll(of, x => x is Button && ((Button)x).Text == "一键安装", new List<Control>())) installBtn = (Button)c;
+				}
 			});
 			Shot("leno_card");
 			Result("LenoMusic卡片搜索", cardFound && installBtn != null, "卡片=" + cardFound + " 一键安装按钮=" + (installBtn != null));
