@@ -1630,6 +1630,28 @@ internal static class WinTest
 			});
 			Shot("leno_card");
 			Result("LenoMusic卡片搜索", cardFound && installBtn != null, "卡片=" + cardFound + " 一键安装按钮=" + (installBtn != null));
+			// 真点卡片标签触发详情栏，再查文案并截图
+			InvokeOnUI(delegate {
+				foreach (Form of in Application.OpenForms)
+					foreach (Control c in FindAll(of, x => x is Label && ((Label)x).Text == "LenoMusic", new List<Control>()))
+					{
+						var onClick = typeof(Control).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance);
+						if (onClick != null) onClick.Invoke(c, new object[] { EventArgs.Empty });
+					}
+			});
+			Thread.Sleep(800);
+			Shot("leno_detail_pinned");
+			bool detailPinned = false; bool detailOld = false;
+			InvokeOnUI(delegate {
+				foreach (Form of in Application.OpenForms)
+					foreach (Control c in FindAll(of, x => x is Label, new List<Control>()))
+					{
+						string t = ((Label)c).Text;
+						if (t.IndexOf("音源固定内置 v0.3.3") >= 0 && t.IndexOf("启动不自动更新") >= 0) detailPinned = true;
+						if (t.IndexOf("会自动更新音源") >= 0) detailOld = true;
+					}
+			});
+			Result("LenoMusic详情钉版文案", detailPinned && !detailOld, "详情含钉版说明=" + detailPinned + " 旧自动更新文案残留=" + detailOld);
 			if (installBtn == null) return;
 			// 2 真点一键安装：分片下载+哈希校验+安装+回查
 			lock (seenDialogBodies) seenDialogBodies.Clear();
@@ -1650,12 +1672,21 @@ internal static class WinTest
 			// 3 预置设置+快捷方式+卸载项
 			string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"LenoMusicDl\settings.json");
 			string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
-			bool preset = settings.IndexOf("\"verifyTls\": true") >= 0 && settings.IndexOf("\"closeToTray\": true") >= 0 && settings.IndexOf("Music") >= 0;
+			bool preset = settings.IndexOf("\"verifyTls\": true") >= 0 && settings.IndexOf("\"closeToTray\": true") >= 0 && settings.IndexOf("\"sourceVersion\": \"0.3.3\"") >= 0 && settings.IndexOf("Music") >= 0;
 			bool shortcuts = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "LenoMusic.lnk"));
 			bool unreg = false;
 			using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LenoMusic")) unreg = k != null && (k.GetValue("DisplayName") as string) == "LenoMusic";
-			Result("LenoMusic预置与入口", preset && shortcuts && unreg, "verifyTls+托盘预置=" + preset + " 桌面快捷方式=" + shortcuts + " 卸载项=" + unreg + " settings=" + settings.Replace("\n", " "));
+			Result("LenoMusic预置与入口", preset && shortcuts && unreg, "verifyTls+托盘+音源钉版0.3.3预置=" + preset + " 桌面快捷方式=" + shortcuts + " 卸载项=" + unreg + " settings=" + settings.Replace("\n", " "));
 			if (!installed) return;
+			string[] pluginDirs = new string[] {
+				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"LenoMusic\plugins"),
+				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"LenoMusic\plugins"),
+				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"LenoMusicDl\plugins") };
+			Func<bool> localSourceBin = delegate {
+				foreach (string d in pluginDirs) if (File.Exists(Path.Combine(d, "sources.bin")) || File.Exists(Path.Combine(d, "sources.version"))) return true;
+				return false;
+			};
+			bool localBinBefore = localSourceBin();
 			// 4 真启动出现窗口
 			System.Diagnostics.Process lp = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
 			bool launched = false; string winTitle = ""; IntPtr winHwnd = IntPtr.Zero;
@@ -1668,6 +1699,12 @@ internal static class WinTest
 			Thread.Sleep(3000);
 			Shot("leno_launched");
 			Result("LenoMusic启动窗口", launched, "窗口标题=[" + winTitle + "]");
+			Thread.Sleep(8000);
+			string settingsAfter = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
+			bool stillPinned = settingsAfter.IndexOf("\"sourceVersion\"") >= 0 && settingsAfter.IndexOf("0.3.3") >= 0;
+			bool localBinAfter = localSourceBin();
+			Result("LenoMusic钉版启动不拉新音源", stillPinned && !localBinAfter,
+				"启动后settings仍钉0.3.3=" + stillPinned + " 本地音源包落盘(前/后)=" + localBinBefore + "/" + localBinAfter + " settings=" + settingsAfter.Replace("\n", " "));
 			// 5 关窗口收托盘后台（Ye 定音乐软件可后台）：进程仍在
 			bool trayAlive = false;
 			if (launched && winHwnd != IntPtr.Zero)
