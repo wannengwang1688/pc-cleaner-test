@@ -1641,17 +1641,23 @@ internal static class WinTest
 			});
 			Thread.Sleep(800);
 			Shot("leno_detail_pinned");
-			bool detailPinned = false; bool detailOld = false;
+			bool detailPinned = false; bool detailOld = false; bool detailFits = false; int detailTextW = 0; int detailLabelW = 0;
 			InvokeOnUI(delegate {
 				foreach (Form of in Application.OpenForms)
 					foreach (Control c in FindAll(of, x => x is Label, new List<Control>()))
 					{
 						string t = ((Label)c).Text;
-						if (t.IndexOf("音源固定内置 v0.3.3") >= 0 && t.IndexOf("启动不自动更新") >= 0) detailPinned = true;
+						if (t.IndexOf("音源固定内置 v0.3.3") >= 0 && t.IndexOf("启动不自动更新") >= 0)
+						{
+							detailPinned = true;
+							detailTextW = TextRenderer.MeasureText(t, ((Label)c).Font).Width;
+							detailLabelW = c.Width;
+							detailFits = detailTextW <= detailLabelW;
+						}
 						if (t.IndexOf("会自动更新音源") >= 0) detailOld = true;
 					}
 			});
-			Result("LenoMusic详情钉版文案", detailPinned && !detailOld, "详情含钉版说明=" + detailPinned + " 旧自动更新文案残留=" + detailOld);
+			Result("LenoMusic详情钉版文案", detailPinned && !detailOld && detailFits, "详情含钉版说明=" + detailPinned + " 旧自动更新文案残留=" + detailOld + " 文字宽=" + detailTextW + " 标签宽=" + detailLabelW + " 放得下不截断=" + detailFits);
 			if (installBtn == null) return;
 			// 2 真点一键安装：分片下载+哈希校验+安装+回查
 			lock (seenDialogBodies) seenDialogBodies.Clear();
